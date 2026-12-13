@@ -331,6 +331,12 @@
     "status_completed": "完了",
     "status_ongoing": "進行中",
     "status_upcoming": "予定",
+    "upcoming_card_title": "今後のタスク",
+    "no_upcoming_tasks": "今後のタスクはありません",
+    "add_task": "タスクを追加",
+    "overdue": "期限超過",
+    "due_today": "今日",
+    "due_tomorrow": "明日",
     "delete_task_confirm": "このタスクを削除してもよろしいですか？",
     "task_exists_error": "この日付のタスクは既に存在します。",
     "achievements": {
@@ -343,6 +349,29 @@
       "streak_description": "継続して学習",
       "certificate_title": "初めての修了証",
       "empty": "最初の実績を獲得するには、コースを修了するか、3日連続で学習してください。"
+    },
+    "hours_unit": "時間",
+    "weekly_study_time_title": "週間学習時間",
+    "weekly_study_time_subtitle": "今週の各日の学習時間",
+    "weekly_study_time_hours_value": "{{value}}時間",
+    "weekly_study_time_aria": "週間学習時間：合計{{total}}時間、最も学習した日：{{day}}",
+    "weekly_study_time_col_day": "曜日",
+    "weekly_study_time_col_hours": "時間",
+    "weekly_study_time_empty_title": "今週の学習時間は記録されていません",
+    "weekly_study_time_empty_hint": "学習を始めると、ここに学習時間が表示されます。",
+    "this_week": "今週",
+    "completion_breakdown": {
+      "title": "完了状況の内訳",
+      "completed": "完了",
+      "completed_courses": "完了したコース",
+      "in_progress": "受講中",
+      "not_started": "未開始",
+      "empty_state_message": "進捗状況を確認するにはコースに登録してください",
+      "aria_summary": "コース完了状況: {{completed}}件完了、{{inProgress}}件受講中、{{notStarted}}件未開始",
+      "table_caption": "コース完了状況の内訳",
+      "status_header": "ステータス",
+      "count_header": "コース数",
+      "percentage_header": "割合"
     }
   },
   "discussions": {
