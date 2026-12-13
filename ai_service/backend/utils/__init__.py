@@ -1,5 +1,5 @@
 
-from backend.utils.logging_utils import log_event, short_error
+from backend.utils.logging_utils import configure_logging, log_event, short_error
 
 from backend.utils.subtitles import (
     DEFAULT_PROBE_TIMEOUT,
@@ -31,6 +31,7 @@ from backend.utils.text_chunker import (
 
 
 __all__ = [
+    "configure_logging",
     "DEFAULT_PROBE_TIMEOUT",
     "MediaProbeError",
     "MediaProbeTimeoutError",
