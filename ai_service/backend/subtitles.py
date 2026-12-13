@@ -1,7 +1,11 @@
 from backend.utils.subtitles import (
+    DEFAULT_PROBE_TIMEOUT,
+    MediaProbeError,
+    MediaProbeTimeoutError,
     build_cues,
     chunk_script,
     get_audio_duration,
+    run_ffprobe,
     _fmt,
 )
 
@@ -36,8 +40,12 @@ def write_subtitles(
 
 
 __all__ = [
-    "get_audio_duration",
-    "chunk_script",
+    "DEFAULT_PROBE_TIMEOUT",
+    "MediaProbeError",
+    "MediaProbeTimeoutError",
     "build_cues",
+    "chunk_script",
+    "get_audio_duration",
+    "run_ffprobe",
     "write_subtitles",
 ]

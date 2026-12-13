@@ -48,7 +48,6 @@ const getNavigationItems = async (req, res, next) => {
 
     res.json(filteredItems);
   } catch (error) {
-    console.error("SIDEBAR ERROR:", error);
     return forwardError(
       next,
       res,
@@ -59,6 +58,7 @@ const getNavigationItems = async (req, res, next) => {
         [],
         error?.message || "Sidebar navigation lookup failed",
       ),
+      error,
     );
   }
 };

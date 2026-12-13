@@ -1,3 +1,4 @@
+import { captureLogs } from "./helpers/captureLogs.js";
 import { test, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import nodemailer from "nodemailer";
@@ -42,8 +43,7 @@ test("successful email logs only safe fields", async () => {
     sendMail,
   }));
 
-  const infoLog = mock.method(console, "info");
-  const errorLog = mock.method(console, "error");
+  const records = captureLogs(mock);
 
   await sendEmail({
     email: sensitive.email,
@@ -52,18 +52,19 @@ test("successful email logs only safe fields", async () => {
     html: `<p>${sensitive.message}</p>`,
   });
 
-  assert.equal(infoLog.mock.calls.length, 1);
-  assert.deepEqual(infoLog.mock.calls[0].arguments, [
-    "[email] send success",
-    {
-      event: "email_send",
-      outcome: "success",
-    },
-  ]);
-
-  assert.equal(errorLog.mock.calls.length, 0);
-
-  const loggedOutput = JSON.stringify(infoLog.mock.calls);
+  assert.equal(records.length, 1);
+  const [{ time, pid, hostname, ...record }] = records;
+  assert.equal(typeof time, "number");
+  assert.equal(pid, process.pid);
+  assert.equal(typeof hostname, "string");
+  assert.deepEqual(record, {
+    name: "EMAIL",
+    level: 30,
+    msg: "[email] send success",
+    event: "email_send",
+    outcome: "success",
+  });
+  const loggedOutput = JSON.stringify(records);
   assertSensitiveValuesAbsent(loggedOutput);
 });
 
@@ -81,8 +82,7 @@ test("failed email logs only safe fields", async () => {
     sendMail,
   }));
 
-  const infoLog = mock.method(console, "info");
-  const errorLog = mock.method(console, "error");
+  const records = captureLogs(mock);
 
   await assert.rejects(
     sendEmail({
@@ -94,17 +94,18 @@ test("failed email logs only safe fields", async () => {
     providerError,
   );
 
-  assert.equal(errorLog.mock.calls.length, 1);
-  assert.deepEqual(errorLog.mock.calls[0].arguments, [
-    "[email] send failed",
-    {
-      event: "email_send",
-      outcome: "failure",
-    },
-  ]);
-
-  assert.equal(infoLog.mock.calls.length, 0);
-
-  const loggedOutput = JSON.stringify(errorLog.mock.calls);
+  assert.equal(records.length, 1);
+  const [{ time, pid, hostname, ...record }] = records;
+  assert.equal(typeof time, "number");
+  assert.equal(pid, process.pid);
+  assert.equal(typeof hostname, "string");
+  assert.deepEqual(record, {
+    name: "EMAIL",
+    level: 50,
+    msg: "[email] send failed",
+    event: "email_send",
+    outcome: "failure",
+  });
+  const loggedOutput = JSON.stringify(records);
   assertSensitiveValuesAbsent(loggedOutput);
 });

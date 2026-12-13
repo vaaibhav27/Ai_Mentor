@@ -130,6 +130,8 @@ async def test_generate_tts_propagates_audio_generation_errors(
             pass
 
         async def save(self, output_file, metadata_fname=None):
+            with open(metadata_fname, "w", encoding="utf-8") as file:
+                file.write("partial")
             raise RuntimeError("TTS generation failed")
 
     monkeypatch.setattr(
@@ -143,3 +145,4 @@ async def test_generate_tts_propagates_audio_generation_errors(
             "Hello there.",
             str(tmp_path / "lesson.mp3"),
         )
+    assert not (tmp_path / "lesson.mp3.word-boundaries.jsonl").exists()

@@ -1,5 +1,6 @@
 // frontend/src/pages/Settings.jsx
 import { useState, useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
   User,
@@ -14,8 +15,12 @@ import {
   UserX,
   Sparkles,
   ArrowLeft,
+  Accessibility,
   X,
   ChevronRight,
+  Monitor,
+  RefreshCw,
+  LogOut,
 } from "lucide-react";
 import axios from "axios";
 import Preferences from "../components/Preferences";
@@ -25,6 +30,7 @@ import { useTranslation } from "react-i18next";
 import i18n from "../i18n/index.js";
 import FloatingAssistant from "../components/common/FloatingAssistant.jsx";
 import LoadingSpinner from "../components/common/LoadingSpinner";
+import Modal from "../components/common/Modal";
 import API_BASE_URL from "../lib/api";
 import { getErrorMessage } from "../lib/errorHandling.js";
 
@@ -54,6 +60,7 @@ const NAV_KEYS = [
     key: "password_security",
     labelKey: "settings.nav.password_security",
   },
+  { icon: Accessibility, key: "accessibility", labelKey: "Accessibility" },
   { icon: Sparkles, key: "preferences", labelKey: "preferences.nav_title" },
   { icon: Palette, key: "appearance", labelKey: "settings.nav.appearance" },
   { icon: Globe, key: "language", labelKey: "settings.nav.language" },
@@ -222,13 +229,14 @@ function MobileModal({ open, onBack, onClose, title, children }) {
 export default function Settings() {
   const { t } = useTranslation();
   const [originalNotifications, setOriginalNotifications] = useState(null);
-  const { theme, setTheme } = useTheme();
+  const { theme, setTheme, accessibilitySettings, setAccessibilitySettings } = useTheme();
   const [contactForm, setContactForm] = useState({ subject: "", message: "" });
   const [avatarFile, setAvatarFile] = useState(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState(null);
   const [avatarRemoving, setAvatarRemoving] = useState(false);
   const [activeSetting, setActiveSetting] = useState("profile");
-  const { user, updateUser, fetchUserProfile } = useAuth();
+  const { user, updateUser, fetchUserProfile, logout } = useAuth();
+  const navigate = useNavigate();
 
   // Mobile state
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -251,8 +259,24 @@ export default function Settings() {
     security: { twoFactorAuth: false, loginAlerts: true },
     appearance: { theme: "light", language: "en" },
   });
+
   const [loading, setLoading] = useState(false);
   const [pageLoading, setPageLoading] = useState(true);
+  useEffect(() => {
+    localStorage.setItem("accessibilityPreferences", JSON.stringify(accessibilitySettings));
+  }, [accessibilitySettings]);
+
+  useEffect(() => {
+    document.documentElement.dataset.reducedMotion = accessibilitySettings.reducedMotion
+      ? "true"
+      : "false";
+
+    document.documentElement.dataset.textScale = accessibilitySettings.textScale;
+
+    document.documentElement.dataset.highContrast = accessibilitySettings.highContrast
+      ? "true"
+      : "false";
+  }, [accessibilitySettings]);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [profilepopup, setProfilePopup] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -266,12 +290,21 @@ export default function Settings() {
     newPassword: "",
     confirmPassword: "",
   });
-  // eslint-disable-next-line no-unused-vars
-  const [passwordError, setPasswordError] = useState("");
+  const [passwordSubmitted, setPasswordSubmitted] = useState(false);
   // eslint-disable-next-line no-unused-vars
   const [pwFocused, setPwFocused] = useState(false);
+  const [sessions, setSessions] = useState([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState("");
+  const [sessionToRevoke, setSessionToRevoke] = useState(null);
+  const [revokingSessionId, setRevokingSessionId] = useState(null);
 
   /* handlers */
+  const finishAccountDeletion = () => {
+    setDeletePopup(false);
+    window.location.href = "/login";
+  };
+
   const handleDeleteAccount = async () => {
     try {
       setDeleting(true);
@@ -413,7 +446,66 @@ export default function Settings() {
       setLoading(false);
     }
   };
+  const formatSessionTime = (isoString) => {
+    if (!isoString) return "Unknown";
+    const date = new Date(isoString);
+    if (Number.isNaN(date.getTime())) return "Unknown";
+    return date.toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  };
 
+  const fetchSessions = async () => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+    setSessionsLoading(true);
+    setSessionsError("");
+    try {
+      const { data } = await axios.get("/api/auth/sessions", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setSessions(Array.isArray(data?.sessions) ? data.sessions : []);
+    } catch (error) {
+      console.error("Failed to fetch active sessions:", error);
+      setSessionsError(getErrorMessage(error, "Failed to load active sessions."));
+    } finally {
+      setSessionsLoading(false);
+    }
+  };
+
+  const handleRevokeSession = async () => {
+    if (!sessionToRevoke || revokingSessionId) return;
+    const target = sessionToRevoke;
+    setRevokingSessionId(target.id);
+    try {
+      const token = localStorage.getItem("token");
+      const { data } = await axios.delete(`/api/auth/sessions/${target.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      setSessionToRevoke(null);
+
+      if (data?.isCurrentSession || target.isCurrent) {
+        toast.success("Current session revoked. You have been signed out.");
+        await logout();
+        navigate("/login", { replace: true });
+        return;
+      }
+
+      setSessions((prev) => prev.filter((s) => s.id !== target.id));
+      toast.success("Session revoked successfully.");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Failed to revoke session."));
+    } finally {
+      setRevokingSessionId(null);
+    }
+  };
+
+  useEffect(() => {
+    if (user && (activeSetting === "password_security" || mobileModalKey === "password_security")) {
+      fetchSessions();
+    }
+  }, [user, activeSetting, mobileModalKey]);
   useEffect(() => {
     if (user)
       setFormData({
@@ -496,7 +588,7 @@ export default function Settings() {
   const activeMobileNav = NAV_KEYS.find((n) => n.key === mobileModalKey);
 
   /* ── shared panel renderers ── */
-  function ProfilePanel() {
+  function ProfilePanel(scope) {
     return (
       <div className="w-full max-w-5xl">
         <div className="hidden lg:block mb-8">
@@ -536,12 +628,13 @@ export default function Settings() {
                     </div>
                   )}
                   {/* Camera icon — sits outside the avatar at bottom-right */}
-                  <label className="absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-card bg-[#475569] text-white shadow-[0_3px_10px_rgba(0,0,0,0.28)] transition-colors hover:bg-[#334155] cursor-pointer">
+                  <label className="focus-within:ring-2 absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-card bg-[#475569] text-white shadow-[0_3px_10px_rgba(0,0,0,0.28)] transition-colors hover:bg-[#334155] cursor-pointer">
                     <Camera className="h-4 w-4" />
                     <input
                       type="file"
+                      aria-label="Upload profile photo"
                       accept="image/*"
-                      hidden
+                      className="sr-only"
                       onChange={(e) => setAvatarFile(e.target.files[0])}
                     />
                   </label>
@@ -570,10 +663,15 @@ export default function Settings() {
               <div className="flex-1 space-y-5 min-w-0">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   <div className="space-y-2">
-                    <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                    <label
+                      htmlFor={scope + "-settings-first-name"}
+                      className="block text-xs font-bold uppercase tracking-wide text-muted"
+                    >
                       {t("settings.profile.first_name")}
                     </label>
                     <input
+                      id={scope + "-settings-first-name"}
+                      autoComplete="given-name"
                       type="text"
                       value={formData.firstName}
                       onChange={(e) => handleInputChange("firstName", e.target.value)}
@@ -581,10 +679,15 @@ export default function Settings() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                    <label
+                      htmlFor={scope + "-settings-last-name"}
+                      className="block text-xs font-bold uppercase tracking-wide text-muted"
+                    >
                       {t("settings.profile.last_name")}
                     </label>
                     <input
+                      id={scope + "-settings-last-name"}
+                      autoComplete="family-name"
                       type="text"
                       value={formData.lastName}
                       onChange={(e) => handleInputChange("lastName", e.target.value)}
@@ -593,10 +696,15 @@ export default function Settings() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                  <label
+                    htmlFor={scope + "-settings-email"}
+                    className="block text-xs font-bold uppercase tracking-wide text-muted"
+                  >
                     {t("settings.profile.email")}
                   </label>
                   <input
+                    id={scope + "-settings-email"}
+                    autoComplete="email"
                     type="email"
                     value={formData.email}
                     onChange={(e) => handleInputChange("email", e.target.value)}
@@ -604,10 +712,14 @@ export default function Settings() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                  <label
+                    htmlFor={scope + "-settings-bio"}
+                    className="block text-xs font-bold uppercase tracking-wide text-muted"
+                  >
                     {t("settings.profile.bio")}
                   </label>
                   <textarea
+                    id={scope + "-settings-bio"}
                     value={formData.bio}
                     onChange={(e) => handleInputChange("bio", e.target.value)}
                     className="min-h-[120px] w-full resize-none rounded-xl border border-border bg-canvas-alt px-4 py-3 text-sm leading-6 text-main transition focus:border-[#3867D6] focus:ring-4 focus:ring-[#3867D6]/10"
@@ -685,6 +797,7 @@ export default function Settings() {
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  aria-label={t(item.labelKey)}
                   checked={settingsData.notifications[item.key]}
                   onChange={(e) =>
                     setSettingsData((prev) => ({
@@ -771,7 +884,17 @@ export default function Settings() {
                 ? "Password must contain a special character"
                 : null;
 
-  const PasswordSecurityPanel = () => (
+  const currentError =
+    passwordSubmitted && !passwordData.currentPassword ? "Enter your current password" : "";
+  const newError = pwHint || (passwordSubmitted && !pw ? "Enter a new password" : "");
+  const confirmError =
+    passwordData.confirmPassword && passwordData.confirmPassword !== pw
+      ? "New passwords do not match!"
+      : passwordSubmitted && !passwordData.confirmPassword
+        ? "Confirm your new password"
+        : "";
+
+  const PasswordSecurityPanel = (scope) => (
     <div className="w-full">
       <div className="hidden lg:block mb-8">
         <h1 className="text-2xl font-extrabold tracking-tight text-main mb-2">
@@ -809,6 +932,7 @@ export default function Settings() {
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  aria-label={t(item.labelKey)}
                   checked={settingsData.security[item.key]}
                   onChange={(e) =>
                     setSettingsData((prev) => ({
@@ -834,10 +958,17 @@ export default function Settings() {
             <div className="space-y-5">
               {/* Current Password */}
               <div className="relative space-y-2">
-                <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                <label
+                  htmlFor={scope + "-settings-current-password"}
+                  className="block text-xs font-bold uppercase tracking-wide text-muted"
+                >
                   {t("settings.security.current_password")}
                 </label>
                 <input
+                  id={scope + "-settings-current-password"}
+                  aria-invalid={Boolean(currentError)}
+                  aria-describedby={currentError ? scope + "-settings-current-error" : undefined}
+                  autoComplete="current-password"
                   type={showCurrentPassword ? "text" : "password"}
                   value={passwordData.currentPassword}
                   onChange={(e) =>
@@ -850,6 +981,10 @@ export default function Settings() {
                 />
                 <button
                   type="button"
+                  aria-label={
+                    showCurrentPassword ? "Hide current password" : "Show current password"
+                  }
+                  aria-pressed={showCurrentPassword}
                   onClick={() => setShowCurrentPassword(!showCurrentPassword)}
                   className="absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-card hover:text-main"
                 >
@@ -860,15 +995,31 @@ export default function Settings() {
                   )}
                 </button>
               </div>
+              {currentError && (
+                <p
+                  role="alert"
+                  id={scope + "-settings-current-error"}
+                  className="text-xs text-red-500"
+                >
+                  {currentError}
+                </p>
+              )}
 
               {/* New Password + single step-by-step hint */}
               <div>
                 <div className="relative space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                  <label
+                    htmlFor={scope + "-settings-new-password"}
+                    className="block text-xs font-bold uppercase tracking-wide text-muted"
+                  >
                     {t("settings.security.new_password")}
                   </label>
                   <input
                     type={showNewPassword ? "text" : "password"}
+                    id={scope + "-settings-new-password"}
+                    autoComplete="new-password"
+                    aria-describedby={newError ? scope + "-settings-new-password-hint" : undefined}
+                    aria-invalid={Boolean(newError)}
                     value={pw}
                     onFocus={() => setPwFocused(true)}
                     onBlur={() => setPwFocused(false)}
@@ -877,7 +1028,6 @@ export default function Settings() {
                         ...prev,
                         newPassword: e.target.value,
                       }));
-                      setPasswordError("");
                     }}
                     className={`h-11 w-full rounded-xl border bg-canvas-alt px-4 pr-12 text-sm font-semibold text-main transition focus:border-[#3867D6] focus:ring-4 focus:ring-[#3867D6]/10 ${
                       pw.length > 0 && !allPwValid
@@ -889,6 +1039,8 @@ export default function Settings() {
                   />
                   <button
                     type="button"
+                    aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+                    aria-pressed={showNewPassword}
                     onClick={() => setShowNewPassword(!showNewPassword)}
                     className="absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-card hover:text-main"
                   >
@@ -898,21 +1050,31 @@ export default function Settings() {
 
                 {/* ── Single inline hint ── */}
                 <div
-                  className={`overflow-hidden transition-all duration-200 ease-in-out ${pwHint ? "max-h-8 opacity-100 mt-1.5" : "max-h-0 opacity-0 mt-0"}`}
+                  className={`overflow-hidden transition-all duration-200 ease-in-out ${newError ? "max-h-8 opacity-100 mt-1.5" : "max-h-0 opacity-0 mt-0"}`}
                 >
-                  <p className="text-[12px] text-orange-500 dark:text-orange-400 font-sans pl-1">
-                    {pwHint}
+                  <p
+                    id={scope + "-settings-new-password-hint"}
+                    role="status"
+                    className="text-[12px] text-orange-500 dark:text-orange-400 font-sans pl-1"
+                  >
+                    {newError}
                   </p>
                 </div>
               </div>
 
               {/* Confirm Password */}
               <div className="relative space-y-2">
-                <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                <label
+                  htmlFor={scope + "-settings-confirm-password"}
+                  className="block text-xs font-bold uppercase tracking-wide text-muted"
+                >
                   {t("settings.security.confirm_password")}
                 </label>
                 <input
                   type={showConfirmPassword ? "text" : "password"}
+                  id={scope + "-settings-confirm-password"}
+                  aria-invalid={Boolean(confirmError)}
+                  aria-describedby={confirmError ? scope + "-settings-confirm-error" : undefined}
                   autoComplete="new-password"
                   value={passwordData.confirmPassword}
                   onChange={(e) => {
@@ -920,7 +1082,6 @@ export default function Settings() {
                       ...prev,
                       confirmPassword: e.target.value,
                     }));
-                    setPasswordError("");
                   }}
                   className={`h-11 w-full rounded-xl border bg-canvas-alt px-4 pr-12 text-sm font-semibold text-main transition focus:border-[#3867D6] focus:ring-4 focus:ring-[#3867D6]/10 ${
                     passwordData.confirmPassword.length > 0
@@ -932,6 +1093,10 @@ export default function Settings() {
                 />
                 <button
                   type="button"
+                  aria-label={
+                    showConfirmPassword ? "Hide confirm password" : "Show confirm password"
+                  }
+                  aria-pressed={showConfirmPassword}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                   className="absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-card hover:text-main"
                 >
@@ -942,6 +1107,15 @@ export default function Settings() {
                   )}
                 </button>
               </div>
+              {confirmError && (
+                <p
+                  role="alert"
+                  id={scope + "-settings-confirm-error"}
+                  className="text-xs text-red-500"
+                >
+                  {confirmError}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -956,6 +1130,7 @@ export default function Settings() {
           </button>
           <button
             onClick={async () => {
+              setPasswordSubmitted(true);
               if (
                 !passwordData.currentPassword ||
                 !passwordData.newPassword ||
@@ -983,6 +1158,7 @@ export default function Settings() {
                   },
                   { headers: { Authorization: `Bearer ${token}` } },
                 );
+                setPasswordSubmitted(false);
                 toast.success("Password updated successfully!");
                 setPasswordData({
                   currentPassword: "",
@@ -1000,6 +1176,90 @@ export default function Settings() {
           >
             {loading ? t("common.saving") : t("common.save_changes")}
           </button>
+        </div>
+      </div>
+      {/* ── Active Sessions & Devices ── */}
+      <div className="mt-6 overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 sm:px-6">
+          <div>
+            <h3 className="text-lg font-extrabold tracking-tight text-main">
+              Active Sessions &amp; Devices
+            </h3>
+            <p className="mt-1 text-xs leading-5 text-muted sm:text-[13px]">
+              Review devices signed in to your account and revoke any session you do not recognize.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={fetchSessions}
+            disabled={sessionsLoading}
+            className="inline-flex h-9 items-center gap-2 rounded-xl border border-border bg-canvas-alt px-3.5 text-xs font-bold text-main transition hover:border-[#3867D6]/40 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${sessionsLoading ? "animate-spin" : ""}`} />
+            Refresh
+          </button>
+        </div>
+
+        <div className="space-y-3 p-5 sm:p-6">
+          {sessionsLoading ? (
+            <div className="py-6 text-center text-sm text-muted">Loading active sessions...</div>
+          ) : sessionsError ? (
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-red-300/60 bg-red-50/50 p-4 text-center dark:border-red-900/50 dark:bg-red-950/20">
+              <p className="text-sm text-red-600 dark:text-red-400">{sessionsError}</p>
+              <button
+                type="button"
+                onClick={fetchSessions}
+                className="rounded-lg bg-[#3867D6] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#315BC0]"
+              >
+                Retry
+              </button>
+            </div>
+          ) : sessions.length === 0 ? (
+            <div className="rounded-xl border border-border bg-canvas-alt p-5 text-center text-sm text-muted">
+              No active sessions found. Sign in again to track this device.
+            </div>
+          ) : (
+            sessions.map((session) => (
+              <div
+                key={session.id}
+                className="flex flex-col justify-between gap-4 rounded-xl border border-border bg-canvas-alt px-4 py-4 sm:flex-row sm:items-center sm:px-5"
+              >
+                <div className="flex items-start gap-3.5 min-w-0">
+                  <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[#3867D6]/10 text-[#3867D6] dark:text-[#7FA7FF]">
+                    <Monitor className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-extrabold text-main">
+                        {session.deviceLabel || "Unknown device"}
+                      </span>
+                      {session.isCurrent && (
+                        <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                          Current session
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      Last active: {formatSessionTime(session.lastActiveAt)}
+                    </p>
+                    <p className="text-[11px] text-muted/80">
+                      Signed in: {formatSessionTime(session.createdAt)}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSessionToRevoke(session)}
+                  disabled={revokingSessionId === session.id}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 self-start rounded-xl border border-red-300 bg-red-50 px-3.5 text-xs font-bold text-red-600 transition hover:bg-red-100 disabled:opacity-50 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-950/60 sm:self-center"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Revoke
+                </button>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>
@@ -1057,7 +1317,97 @@ export default function Settings() {
     </div>
   );
 
-  const LanguagePanel = () => (
+  const AccessibilityPanel = (scope) => (
+    <div className="w-full">
+      <div className="hidden lg:block mb-8">
+        <h1 className="text-2xl font-extrabold tracking-tight text-main mb-2">Accessibility</h1>
+        <p className="text-sm leading-6 text-muted">
+          Customize how you view and interact with the application.
+        </p>
+      </div>
+
+      <div className="max-w-5xl rounded-2xl border border-border bg-card shadow-sm p-5 sm:p-6 space-y-6">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="font-bold text-main">Reduced Motion</h3>
+            <p className="text-sm text-muted">Reduce animations and transitions.</p>
+          </div>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={accessibilitySettings.reducedMotion}
+              onChange={(e) =>
+                setAccessibilitySettings((prev) => ({
+                  ...prev,
+                  reducedMotion: e.target.checked,
+                }))
+              }
+              aria-label="Enable reduced motion"
+            />
+            <span className="text-sm text-main">Enable reduced motion</span>
+          </label>
+        </div>
+
+        <div>
+          <label htmlFor={scope + "-text-scale"} className="block font-bold text-main mb-2">
+            Text Size
+          </label>
+          <select
+            id={scope + "-text-scale"}
+            value={accessibilitySettings.textScale}
+            onChange={(e) =>
+              setAccessibilitySettings((prev) => ({
+                ...prev,
+                textScale: e.target.value,
+              }))
+            }
+            className="w-full rounded-lg border border-border bg-card text-main p-3"
+          >
+            <option value="normal">Normal</option>
+            <option value="large">Large</option>
+            <option value="extra-large">Extra Large</option>
+          </select>
+        </div>
+
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h3 className="font-bold text-main">High Contrast</h3>
+            <p className="text-sm text-muted">Increase contrast for better readability.</p>
+          </div>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={accessibilitySettings.highContrast}
+              onChange={(e) =>
+                setAccessibilitySettings((prev) => ({
+                  ...prev,
+                  highContrast: e.target.checked,
+                }))
+              }
+              aria-label="Enable high contrast"
+            />
+            <span className="text-sm text-main">Enable high contrast</span>
+          </label>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            setAccessibilitySettings({
+              reducedMotion: false,
+              textScale: "normal",
+              highContrast: false,
+            })
+          }
+          className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-main hover:bg-canvas-alt"
+        >
+          Reset to Default
+        </button>
+      </div>
+    </div>
+  );
+
+  const LanguagePanel = (scope) => (
     <div className="w-full">
       <div className="hidden lg:block mb-8">
         <h1 className="text-2xl font-extrabold tracking-tight text-main mb-2">
@@ -1068,10 +1418,14 @@ export default function Settings() {
       <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6 md:p-8">
         <div className="p-5 sm:p-6">
           <div>
-            <h3 className="mb-1 text-lg font-extrabold tracking-tight text-main">
+            <label
+              htmlFor={scope + "-settings-language"}
+              className="mb-1 text-lg font-extrabold tracking-tight text-main"
+            >
               {t("settings.language.interface_language")}
-            </h3>
+            </label>
             <select
+              id={scope + "-settings-language"}
               value={settingsData.appearance.language}
               onChange={(e) =>
                 setSettingsData((prev) => ({
@@ -1131,7 +1485,7 @@ export default function Settings() {
     </div>
   );
 
-  const ContactPanel = () => (
+  const ContactPanel = (scope) => (
     <div className="max-w-[896px]">
       <div className="hidden lg:block mb-8">
         <h1 className="text-[30px] font-bold text-main font-sans mb-2">
@@ -1142,11 +1496,15 @@ export default function Settings() {
       <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
         <div className="p-5 sm:p-6">
           <div>
-            <label className="block text-sm font-medium text-muted mb-2 font-sans">
+            <label
+              htmlFor={scope + "-settings-contact-subject"}
+              className="block text-sm font-medium text-muted mb-2 font-sans"
+            >
               {t("settings.contactus.subject")}
             </label>
             <input
               type="text"
+              id={scope + "-settings-contact-subject"}
               value={contactForm.subject}
               onChange={(e) => setContactForm((prev) => ({ ...prev, subject: e.target.value }))}
               placeholder="Enter subject..."
@@ -1154,11 +1512,15 @@ export default function Settings() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-muted mb-2 font-sans">
+            <label
+              htmlFor={scope + "-settings-contact-message"}
+              className="block text-sm font-medium text-muted mb-2 font-sans"
+            >
               {t("settings.contactus.message")}
             </label>
             <textarea
               value={contactForm.message}
+              id={scope + "-settings-contact-message"}
               onChange={(e) => setContactForm((prev) => ({ ...prev, message: e.target.value }))}
               rows={6}
               placeholder="Describe your issue or question..."
@@ -1179,16 +1541,16 @@ export default function Settings() {
     </div>
   );
 
-  const renderPanel = (key) => {
+  const renderPanel = (key, scope) => {
     switch (key) {
       case "profile":
-        return ProfilePanel();
+        return ProfilePanel(scope);
 
       case "notifications":
         return NotificationsPanel();
 
       case "password_security":
-        return PasswordSecurityPanel();
+        return PasswordSecurityPanel(scope);
 
       case "preferences":
         return (
@@ -1213,11 +1575,14 @@ export default function Settings() {
       case "appearance":
         return AppearancePanel();
 
+      case "accessibility":
+        return AccessibilityPanel(scope);
+
       case "language":
-        return LanguagePanel();
+        return LanguagePanel(scope);
 
       case "contactus":
-        return ContactPanel();
+        return ContactPanel(scope);
 
       default:
         return null;
@@ -1313,7 +1678,7 @@ export default function Settings() {
 
             {/* ── Desktop main content ── */}
             <main className="hidden min-w-0 flex-1 lg:block">
-              {renderPanel(activeSetting)}
+              {renderPanel(activeSetting, "desktop")}
               <FloatingAssistant
                 page="settings"
                 onNavigateSetting={(settingKey) => {
@@ -1355,15 +1720,25 @@ export default function Settings() {
         onClose={closeMobileModal}
         title={activeMobileNav ? t(activeMobileNav.labelKey) : ""}
       >
-        {mobileModalKey && renderPanel(mobileModalKey)}
+        {mobileModalKey && renderPanel(mobileModalKey, "mobile")}
       </MobileModal>
 
       {/* ── DELETE ACCOUNT POPUP ── */}
       {showDeletePopup && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[230] p-4 ui-overlay-motion">
+        <Modal
+          open
+          onClose={() => {
+            setConfirmText("");
+            setshowDeletePopup(false);
+          }}
+          labelledBy="delete-account-confirm-title"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[230] p-4 ui-overlay-motion"
+        >
           <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 sm:p-8 w-full max-w-[520px] text-center shadow-xl">
             <div className="mb-4 text-red-500 text-5xl">⚠</div>
-            <h2 className="text-xl font-bold mb-2 text-main">Delete Account?</h2>
+            <h2 id="delete-account-confirm-title" className="text-xl font-bold mb-2 text-main">
+              Delete Account?
+            </h2>
             <p className="text-muted mb-6 text-sm">
               This action will permanently delete your profile, courses and progress. This cannot be
               undone.
@@ -1373,6 +1748,7 @@ export default function Settings() {
             </p>
             <input
               type="text"
+              aria-label="Type DELETE to confirm account deletion"
               placeholder="Type DELETE here..."
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
@@ -1397,17 +1773,27 @@ export default function Settings() {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ── PROFILE UPDATED POPUP ── */}
       {profilepopup && (
-        <div className="fixed inset-0 z-[240] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm ui-overlay-motion">
+        <Modal
+          open
+          onClose={() => setProfilePopup(false)}
+          labelledBy="profile-updated-title"
+          className="fixed inset-0 z-[240] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm ui-overlay-motion"
+        >
           <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center shadow-2xl sm:p-7">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#3867D6]/15 text-[#3867D6] ring-1 ring-[#3867D6]/25 dark:text-[#7FA7FF]">
               <span className="text-2xl font-extrabold">✓</span>
             </div>
-            <h2 className="mt-5 text-xl font-extrabold tracking-tight text-main">Profile saved</h2>
+            <h2
+              id="profile-updated-title"
+              className="mt-5 text-xl font-extrabold tracking-tight text-main"
+            >
+              Profile saved
+            </h2>
             <p className="mt-2 text-sm leading-6 text-muted">
               Your account details and profile photo are now up to date.
             </p>
@@ -1418,31 +1804,76 @@ export default function Settings() {
               Done
             </button>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* ── ACCOUNT DELETED POPUP ── */}
       {deletePopup && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[240] animate-fadeIn p-4 ui-overlay-motion">
+        <Modal
+          open
+          onClose={finishAccountDeletion}
+          labelledBy="account-deleted-title"
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[240] animate-fadeIn p-4 ui-overlay-motion"
+        >
           <div className="relative bg-gradient-to-br from-white to-slate-100 dark:from-slate-800 dark:to-slate-900 rounded-3xl p-6 sm:p-10 w-[90vw] max-w-[420px] text-center shadow-2xl border border-slate-200 dark:border-slate-700">
             <div className="mx-auto mb-6 w-20 h-20 flex items-center justify-center rounded-full bg-gradient-to-r from-red-400 to-rose-500 shadow-lg animate-bounce">
               <span className="text-4xl text-white">✓</span>
             </div>
-            <h2 className="text-2xl font-bold bg-gradient-to-r from-red-500 to-rose-500 bg-clip-text text-transparent mb-3">
+            <h2
+              id="account-deleted-title"
+              className="text-2xl font-bold bg-gradient-to-r from-red-500 to-rose-500 bg-clip-text text-transparent mb-3"
+            >
               Account Deleted Successfully!
             </h2>
             <p className="text-muted mb-6 text-sm font-sans">
               Your account and all associated data have been permanently removed.
             </p>
             <button
-              onClick={() => {
-                setDeletePopup(false);
-                window.location.href = "/login";
-              }}
+              onClick={finishAccountDeletion}
               className="px-8 py-3 bg-gradient-to-r from-red-500 to-rose-500 text-white rounded-2xl font-semibold shadow-lg hover:scale-105 transition-all duration-300"
             >
               Ok
             </button>
+          </div>
+        </Modal>
+      )}
+      {/* ── REVOKE SESSION CONFIRMATION POPUP ── */}
+      {sessionToRevoke && (
+        <div className="fixed inset-0 z-[240] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm ui-overlay-motion">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl">
+            <h2 className="text-lg font-extrabold text-main">Revoke active session?</h2>
+            <p className="mt-2 text-sm leading-6 text-muted">
+              Device:{" "}
+              <span className="font-semibold text-main">
+                {sessionToRevoke.deviceLabel || "Unknown device"}
+              </span>
+              <br />
+              Last active: {formatSessionTime(sessionToRevoke.lastActiveAt)}
+            </p>
+            {sessionToRevoke.isCurrent && (
+              <p className="mt-3 rounded-xl border border-amber-300/60 bg-amber-50/70 px-3.5 py-2.5 text-xs font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300">
+                This is your current session. Revoking it will sign you out immediately on this
+                device.
+              </p>
+            )}
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setSessionToRevoke(null)}
+                disabled={Boolean(revokingSessionId)}
+                className="h-10 rounded-xl border border-border bg-card px-4 text-sm font-bold text-main hover:bg-canvas-alt disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRevokeSession}
+                disabled={Boolean(revokingSessionId)}
+                className="h-10 rounded-xl bg-red-600 px-4 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {revokingSessionId ? "Revoking..." : "Revoke Session"}
+              </button>
+            </div>
           </div>
         </div>
       )}
