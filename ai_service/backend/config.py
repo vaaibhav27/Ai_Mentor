@@ -1,10 +1,44 @@
 
 import os
+from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
 if not os.getenv("PYTEST_CURRENT_TEST"):
     load_dotenv(override=False)
+
+
+def get_cors_allowed_origins() -> list[str]:
+    """Read explicit browser origins when creating the application."""
+    configured = os.getenv(
+        "CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:5174"
+    )
+    origins = []
+    for entry in configured.split(","):
+        if not entry.strip():
+            continue
+        origin = entry.strip().removesuffix("/")
+        try:
+            url = urlsplit(origin)
+            port = url.port
+        except ValueError:
+            raise ValueError("Invalid origin in CORS_ALLOWED_ORIGINS") from None
+
+        if (
+            url.scheme not in ("http", "https")
+            or not url.hostname
+            or url.username is not None
+            or url.netloc.endswith(":")
+            or origin != f"{url.scheme}://{url.netloc}"
+            or any(char.isspace() or char in "*\\" for char in origin)
+        ):
+            raise ValueError("CORS_ALLOWED_ORIGINS requires explicit HTTP(S) origins")
+
+        # Browsers omit the default port from the Origin header.
+        if (url.scheme, port) in (("http", 80), ("https", 443)):
+            origin = origin.rsplit(":", 1)[0]
+        origins.append(origin.lower())
+    return origins
 
 
 def get_model_config(name: str, default: str) -> str:

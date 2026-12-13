@@ -116,6 +116,20 @@ Create `ai_service/backend/.env` from `ai_service/backend/.env.example`.
 
 Setup output reports only variable names and `<configured>` markers. Do not commit `.env` files or share credential values.
 
+### Browser origins
+
+`CORS_ALLOWED_ORIGINS` defaults to `http://localhost:5173,http://localhost:5174` for local development.
+In production, replace the defaults with the exact frontend origins, for example
+`CORS_ALLOWED_ORIGINS=https://learn.example,https://admin.example`.
+Set the variable to an empty string to disable cross-origin browser access.
+
+Each entry must be an HTTP or HTTPS origin with an optional port. A trailing slash is accepted.
+Wildcards, user information, paths, queries and fragments prevent startup.
+
+The service allows cross-origin `GET`, `POST` and `HEAD` requests with `Authorization` and `Content-Type`.
+Cross-origin cookies are disabled. Protected endpoints still require OAuth2 bearer tokens.
+Keep service keys on the server.
+
 ### Celebrity source videos
 
 Place source video files in `ai_service/backend/input/`. File names must match the supported source name in lowercase. The service uses `modi.mp4` as the default local fallback when a requested source video is unavailable.
