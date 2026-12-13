@@ -91,7 +91,10 @@ async def test_gemini_metadata():
             await process_lesson(data, base_filename)
 
     mock_response.iter_content.assert_called_once_with(chunk_size=64 * 1024)
-    replace_file.assert_called_once()
+    assert replace_file.call_count == 2
+    replacement_calls = [call.args for call in replace_file.call_args_list]
+    assert any(src.endswith(".avatar-source.mp4.part") and dst.endswith(".avatar-source.mp4") for src, dst in replacement_calls)
+    assert any(src.endswith("test_gemini_123.mp4") and dst.endswith("test_gemini_123.mp4") for src, dst in replacement_calls)
     mock_exec.assert_awaited_once()
     ffmpeg_args = mock_exec.call_args.args
     assert ffmpeg_args[0] == "ffmpeg"
