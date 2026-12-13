@@ -1,3 +1,4 @@
+import { captureLogs } from "./helpers/captureLogs.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
@@ -39,22 +40,6 @@ const quiet = async (callback) => {
     console.error = originalError;
     console.warn = originalWarn;
   }
-};
-
-// Runs the callback and returns every console.warn line it produced.
-const captureWarnings = async (callback) => {
-  const lines = [];
-  const originalWarn = console.warn;
-  const originalError = console.error;
-  console.warn = (line) => lines.push(String(line));
-  console.error = () => {};
-  try {
-    await callback();
-  } finally {
-    console.warn = originalWarn;
-    console.error = originalError;
-  }
-  return lines;
 };
 
 // ---- Body-only calls: validate(someSchema), how existing routes use it ----
@@ -180,14 +165,19 @@ test("per-part call skips parts that have no schema", () => {
 
 // ---- Logging safety ----
 
-test("validation logs locations, paths and codes but never the submitted values", async () => {
+test("validation logs locations, paths and codes but never the submitted values", async (t) => {
   const { run } = invoke(
     { body: z.strictObject({ razorpay_signature: z.string().max(3) }) },
     { razorpay_signature: "super-secret-signature" },
     { originalUrl: "/pay/verify?token=abc123" },
   );
-  const lines = await captureWarnings(run);
-  const logged = lines.join("\n");
+  const records = captureLogs(t.mock);
+  await run();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].level, 40);
+  assert.equal(records[0].requestId, "test-id");
+  assert.equal(records[0].context, "VALIDATION_FAILED");
+  const logged = JSON.stringify(records);
   assert.ok(logged.includes("razorpay_signature"));
   assert.ok(!logged.includes("super-secret-signature"));
   assert.ok(!logged.includes("abc123")); // query string is stripped from the route

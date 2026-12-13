@@ -32,6 +32,7 @@ describe("RecentActivityFeed", () => {
       expect(screen.getByText("New User Registered")).toBeTruthy();
     });
 
+    expect(screen.getByText(/Sample activity only/)).toBeTruthy();
     expect(screen.getByText("Rahul Sharma joined the platform")).toBeTruthy();
     expect(screen.getByText("Course Enrolled")).toBeTruthy();
     expect(screen.getByText("Payment Received")).toBeTruthy();
@@ -39,6 +40,26 @@ describe("RecentActivityFeed", () => {
 
     const viewAllLink = screen.getByRole("link", { name: /View All/i });
     expect(viewAllLink.getAttribute("href")).toBe("/enrollments");
+  });
+
+  it("excludes unpaid transactions and marks a partial feed", async () => {
+    globalThis.fetch = vi.fn((url) => {
+      if (String(url).includes("/admin/enrollments"))
+        return Promise.reject(new Error("Unavailable"));
+      return mockJsonResponse({
+        success: true,
+        data: [
+          { paymentId: "failed", userName: "Failed", amount: 999, status: "failed" },
+          { paymentId: "pending", userName: "Pending", amount: 999, status: "pending" },
+          { paymentId: "paid", userName: "Paid", amount: 500, status: "completed" },
+        ],
+      });
+    });
+    render(React.createElement(MemoryRouter, null, React.createElement(RecentActivityFeed)));
+    expect(await screen.findByText("₹500 paid by Paid")).toBeTruthy();
+    expect(screen.queryByText(/paid by (Failed|Pending)/)).toBeNull();
+    expect(screen.getByText(/Some recent activity/)).toBeTruthy();
+    expect(screen.queryByText(/Sample activity only/)).toBeNull();
   });
 
   it("populates timeline items from enrollments and payments endpoints", async () => {

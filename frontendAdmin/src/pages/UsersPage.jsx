@@ -1,8 +1,21 @@
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { MoreVertical, Trash2, ShieldAlert, UserX, UserCheck } from "lucide-react";
 import { callApi } from "../utils/api";
 import { useToast } from "../context/ToastContext";
-import AddAdminModal from "../components/AddAdminModal";
+import SavedViewsBar from "../components/SavedViewsBar";
+import {
+  areFiltersEqual,
+  createSavedView,
+  DEFAULT_USER_FILTERS,
+  getCurrentAdminScope,
+  loadSavedViews,
+  persistSavedViews,
+  removeSavedView,
+  renameSavedView,
+  sanitizeUserFilters,
+  sortAccountsList,
+  USER_SORT_OPTIONS,
+} from "../utils/userSavedViews";
 
 function ActionMenu({ account, onAction, isSuperAdmin }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -89,20 +102,7 @@ function ActionMenu({ account, onAction, isSuperAdmin }) {
             left: position.left,
             width: "220px",
           }}
-          className="
-            z-[9999]
-            rounded-2xl
-            bg-card
-            border
-            border-border
-            shadow-2xl
-            overflow-hidden
-            py-2
-            animate-in
-            fade-in
-            zoom-in-95
-            duration-200
-          "
+          className="z-[9999] rounded-2xl bg-card border border-border shadow-2xl overflow-hidden py-2 animate-in fade-in zoom-in-95 duration-200"
         >
           <div className="text-center px-4 py-2 text-[10px] font-black uppercase tracking-widest text-muted border-b border-border/50">
             Actions
@@ -184,34 +184,70 @@ function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const statusRequestsRef = useRef(new Set());
   const [isAddAdminOpen, setIsAddAdminOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
 
-  const [activeFilter, setActiveFilter] = useState(null);
+  const [activeFilter, setActiveFilter] = useState(DEFAULT_USER_FILTERS.activeFilter);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
+
+  const [formData, setFormData] = useState({
+    name: "",
+    email: "",
+    password: "",
+  });
 
   const [deleteModal, setDeleteModal] = useState({
     open: false,
     account: null,
   });
 
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [search, setSearch] = useState(DEFAULT_USER_FILTERS.search);
+  const [debouncedSearch, setDebouncedSearch] = useState(DEFAULT_USER_FILTERS.search);
+  const [statusFilter, setStatusFilter] = useState(DEFAULT_USER_FILTERS.statusFilter);
+  const [sortBy, setSortBy] = useState(DEFAULT_USER_FILTERS.sortBy);
 
-  const currentAdmin = JSON.parse(localStorage.getItem("user") || "{}");
+  const currentAdmin = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem("user") || "{}");
+    } catch {
+      return {};
+    }
+  }, []);
+  const adminScope = useMemo(() => getCurrentAdminScope(), []);
+  const [savedViews, setSavedViews] = useState(() => loadSavedViews(adminScope));
   const isSuperAdmin = currentAdmin?.role === "superadmin";
+
+  const currentFilters = useMemo(
+    () => ({
+      activeFilter,
+      statusFilter,
+      search,
+      sortBy,
+    }),
+    [activeFilter, statusFilter, search, sortBy],
+  );
+
+  const activeViewId = useMemo(() => {
+    const matched = savedViews.find((view) => areFiltersEqual(view.filters, currentFilters));
+    return matched ? matched.id : null;
+  }, [savedViews, currentFilters]);
 
   const fetchAccounts = useCallback(async () => {
     try {
       setLoading(true);
 
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: "10",
+        search: debouncedSearch,
+        status: statusFilter,
+      });
+
       const [usersResult, adminsResult] = await Promise.allSettled([
-        callApi(
-          `/admin/users?page=${page}&limit=10&search=${debouncedSearch}&status=${statusFilter}`,
-        ),
+        callApi(`/admin/users?${params.toString()}`),
         callApi("/admin/admins"),
       ]);
 
@@ -262,11 +298,7 @@ function UsersPage() {
         createdAt: admin.createdAt,
       }));
 
-      const merged = [...normalizedAdmins, ...normalizedUsers].sort((a, b) => {
-        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
-      });
-
-      setAccounts(merged);
+      setAccounts([...normalizedAdmins, ...normalizedUsers]);
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -277,6 +309,10 @@ function UsersPage() {
 
   // Debounce search
   useEffect(() => {
+    if (search === debouncedSearch) {
+      return;
+    }
+
     if (search === "") {
       setDebouncedSearch("");
       setPage(1);
@@ -292,7 +328,7 @@ function UsersPage() {
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, debouncedSearch]);
 
   useEffect(() => {
     fetchAccounts();
@@ -301,6 +337,70 @@ function UsersPage() {
   useEffect(() => {
     setPage(1);
   }, [statusFilter]);
+
+  const handleApplyView = useCallback(
+    (view) => {
+      const { filters, hadInvalidFields } = sanitizeUserFilters(view?.filters);
+      setActiveFilter(filters.activeFilter);
+      setStatusFilter(filters.statusFilter);
+      setSearch(filters.search);
+      setDebouncedSearch(filters.search);
+      setSortBy(filters.sortBy);
+      setPage(1);
+
+      if (hadInvalidFields) {
+        showToast(
+          "Some stale or unsupported filters in this view were reset to defaults.",
+          "warning",
+        );
+      }
+    },
+    [showToast],
+  );
+
+  const handleCreateView = useCallback(
+    (name) => {
+      const result = createSavedView(savedViews, {
+        name,
+        filters: currentFilters,
+      });
+      if (result.error) {
+        return { error: result.error };
+      }
+      setSavedViews(result.views);
+      persistSavedViews(adminScope, result.views);
+      showToast(`Saved view "${result.view.name}"`, "success");
+      return { error: null };
+    },
+    [adminScope, currentFilters, savedViews, showToast],
+  );
+
+  const handleRenameView = useCallback(
+    (viewId, newName) => {
+      const result = renameSavedView(savedViews, viewId, newName);
+      if (result.error) {
+        return { error: result.error };
+      }
+      setSavedViews(result.views);
+      persistSavedViews(adminScope, result.views);
+      showToast(`Renamed view to "${result.view.name}"`, "success");
+      return { error: null };
+    },
+    [adminScope, savedViews, showToast],
+  );
+
+  const handleDeleteView = useCallback(
+    (viewId) => {
+      const target = savedViews.find((view) => view.id === viewId);
+      const nextViews = removeSavedView(savedViews, viewId);
+      setSavedViews(nextViews);
+      persistSavedViews(adminScope, nextViews);
+      if (target) {
+        showToast(`Deleted view "${target.name}"`, "info");
+      }
+    },
+    [adminScope, savedViews, showToast],
+  );
 
   const handleAction = async (account, action) => {
     if (!isSuperAdmin) return;
@@ -345,6 +445,12 @@ function UsersPage() {
 
     /* ---------------- STATUS ---------------- */
     if (action === "active" || action === "on-hold") {
+      const previousStatus = account.status;
+      const requestKey = `${account.type}-${account.rawId}`;
+
+      if (statusRequestsRef.current.has(requestKey)) return;
+      statusRequestsRef.current.add(requestKey);
+
       try {
         if (account.type === "admin") {
           if (currentAdmin?.id && account.rawId === currentAdmin.id) {
@@ -365,16 +471,38 @@ function UsersPage() {
 
         await callApi(endpoint, {
           method: "PATCH",
-          body: JSON.stringify({
-            status: action,
-          }),
+          body: JSON.stringify({ status: action }),
         });
 
-        showToast(`Account status updated to ${action}`, "success");
+        showToast(`Account status updated to ${action}`, "success", {
+          action: {
+            label: "Undo",
+            onClick: async () => {
+              if (statusRequestsRef.current.has(requestKey)) return;
+              statusRequestsRef.current.add(requestKey);
+
+              try {
+                await callApi(endpoint, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status: previousStatus }),
+                });
+
+                await fetchAccounts();
+                showToast("Status change undone successfully", "success");
+              } catch (err) {
+                showToast("Failed to undo status change: " + err.message, "error");
+              } finally {
+                statusRequestsRef.current.delete(requestKey);
+              }
+            },
+          },
+        });
 
         await fetchAccounts();
       } catch (err) {
         showToast("Failed to update status: " + err.message, "error");
+      } finally {
+        statusRequestsRef.current.delete(requestKey);
       }
     }
   };
@@ -416,69 +544,174 @@ function UsersPage() {
       showToast("Failed to delete account: " + err.message, "error");
     }
   };
-  const handleClearSubmitError = useCallback(() => {
-    setSubmitError(null);
-  }, []);
 
-  const handleCreateAdmin = async (payload) => {
+  const onFieldChange = (event) => {
+    const { name, value } = event.target;
+
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }));
+  };
+
+  const validateAdminForm = () => {
+    const { name, email, password } = formData;
+
+    if (!name || name.trim().length < 2) {
+      return "Name must be at least 2 characters.";
+    }
+
+    if (/\d/.test(name)) {
+      return "Name must not contain numbers.";
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    if (!email || !emailRegex.test(email)) {
+      return "Please enter a valid email address.";
+    }
+
+    if (!password || password.length < 8) {
+      return "Password must be at least 8 characters.";
+    }
+
+    if (!/[A-Z]/.test(password)) {
+      return "Password must contain at least one uppercase letter.";
+    }
+
+    if (!/[0-9]/.test(password)) {
+      return "Password must contain at least one number.";
+    }
+
+    if (!/[^A-Za-z0-9]/.test(password)) {
+      return "Password must contain at least one special character.";
+    }
+
+    return null;
+  };
+
+  const getPasswordStrength = (password) => {
+    if (!password) {
+      return {
+        score: 0,
+        label: "",
+        color: "",
+      };
+    }
+
+    let score = 0;
+
+    if (password.length >= 8) score++;
+    if (/[A-Z]/.test(password)) score++;
+    if (/[0-9]/.test(password)) score++;
+    if (/[^A-Za-z0-9]/.test(password)) score++;
+    if (password.length >= 12) score++;
+
+    if (score <= 1) {
+      return {
+        score,
+        label: "Weak",
+        color: "bg-red-500",
+      };
+    }
+
+    if (score === 2) {
+      return {
+        score,
+        label: "Fair",
+        color: "bg-orange-500",
+      };
+    }
+
+    if (score === 3) {
+      return {
+        score,
+        label: "Good",
+        color: "bg-yellow-500",
+      };
+    }
+
+    return {
+      score,
+      label: "Strong",
+      color: "bg-teal-500",
+    };
+  };
+
+  const onCreateAdmin = async (event) => {
+    event.preventDefault();
     setSubmitError(null);
 
     if (!isSuperAdmin) {
       setSubmitError("Only superadmin can add other admins.");
-      return false;
+      return;
+    }
+
+    const validationError = validateAdminForm();
+
+    if (validationError) {
+      setSubmitError(validationError);
+      return;
     }
 
     try {
       setIsSubmitting(true);
+
       await callApi("/admin/register", {
         method: "POST",
         body: JSON.stringify({
-          name: payload.name,
-          email: payload.email,
-          role: payload.role,
-          sendInvitation: payload.sendInvitation,
+          name: formData.name,
+          email: formData.email,
+          password: formData.password,
         }),
       });
 
-      showToast("Admin created successfully", "success");
+      setFormData({
+        name: "",
+        email: "",
+        password: "",
+      });
+
+      setIsAddAdminOpen(false);
+
       await fetchAccounts();
-      return true;
     } catch (err) {
-      const message = err.message || "Unable to create admin";
-      setSubmitError(message);
-      showToast(message, "error");
-      return false;
+      setSubmitError(err.message || "Unable to create admin");
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const visibleAccounts = accounts.filter((item) => {
-    // Type filter
-    if (activeFilter && item.type !== activeFilter) {
-      return false;
-    }
-
-    // Status filter
-    if (statusFilter === "on-hold" && item.type === "admin") {
-      return false;
-    }
-
-    // Search filter for admins on frontend
-    if (search && item.type === "admin") {
-      const q = search.toLowerCase();
-
-      const nameMatch = item.name?.toLowerCase().includes(q);
-
-      const emailMatch = item.email?.toLowerCase().includes(q);
-
-      if (!nameMatch && !emailMatch) {
+  const visibleAccounts = useMemo(() => {
+    const filtered = accounts.filter((item) => {
+      // Type filter
+      if (activeFilter && item.type !== activeFilter) {
         return false;
       }
-    }
 
-    return true;
-  });
+      // Status filter
+      if (statusFilter === "on-hold" && item.type === "admin") {
+        return false;
+      }
+
+      // Search filter for admins on frontend
+      if (search && item.type === "admin") {
+        const q = search.toLowerCase();
+
+        const nameMatch = item.name?.toLowerCase().includes(q);
+
+        const emailMatch = item.email?.toLowerCase().includes(q);
+
+        if (!nameMatch && !emailMatch) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    return sortAccountsList(filtered, sortBy);
+  }, [accounts, activeFilter, search, sortBy, statusFilter]);
 
   if (error && accounts.length === 0) {
     return <div className="p-10 text-center text-red-500">Error: {error}</div>;
@@ -530,19 +763,21 @@ function UsersPage() {
       </div>
 
       {/* Search / Filters */}
-      <div className="px-8 py-4 border-b border-border flex items-center gap-3 justify-between">
+      <div className="px-4 sm:px-8 py-4 border-b border-border flex flex-wrap items-center gap-3 justify-between">
         <input
           type="text"
+          aria-label="Search by name or email"
           placeholder="Search by name or email..."
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="h-10 px-4 rounded-xl border border-border bg-canvas text-sm font-medium text-main focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 outline-none transition-all flex-1"
+          className="h-10 px-4 rounded-xl border border-border bg-canvas text-sm font-medium text-main focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 outline-none transition-all flex-1 min-w-[200px]"
         />
 
         <select
+          aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value);
@@ -553,6 +788,19 @@ function UsersPage() {
           <option value="all">All Status</option>
           <option value="active">Active</option>
           <option value="on-hold">Dismissed</option>
+        </select>
+
+        <select
+          aria-label="Sort accounts"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          className="h-10 px-4 rounded-xl border border-border bg-canvas text-sm font-bold text-muted focus:border-teal-500 outline-none transition-all"
+        >
+          {USER_SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
         </select>
 
         {search && (
@@ -594,6 +842,15 @@ function UsersPage() {
           </span>
         </div>
       </div>
+
+      <SavedViewsBar
+        savedViews={savedViews}
+        activeViewId={activeViewId}
+        onApplyView={handleApplyView}
+        onCreateView={handleCreateView}
+        onRenameView={handleRenameView}
+        onDeleteView={handleDeleteView}
+      />
 
       {/* Users Table */}
       <div className="overflow-x-auto">
@@ -740,17 +997,145 @@ function UsersPage() {
       </div>
 
       {/* Add Admin Modal */}
-      <AddAdminModal
-        isOpen={isAddAdminOpen}
-        onClose={() => {
-          setIsAddAdminOpen(false);
-          setSubmitError(null);
-        }}
-        onSubmit={handleCreateAdmin}
-        isSubmitting={isSubmitting}
-        submitError={submitError}
-        onClearError={handleClearSubmitError}
-      />
+      {isAddAdminOpen && (
+        <div className="fixed inset-0 z-100 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-300">
+          <div className="bg-card border border-border w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-300">
+            <div className="p-6 border-b border-border flex items-center justify-between bg-linear-to-r from-teal-500/5 to-transparent">
+              <h3 className="text-xl font-bold text-main tracking-tight uppercase">Create Admin</h3>
+
+              <button
+                type="button"
+                onClick={() => setIsAddAdminOpen(false)}
+                className="w-10 h-10 rounded-xl border border-border flex items-center justify-center hover:bg-red-500 hover:text-white transition-all"
+              >
+                <XIcon />
+              </button>
+            </div>
+
+            <form className="p-8 space-y-6" onSubmit={onCreateAdmin}>
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase tracking-widest text-muted ml-1">
+                  Name
+                </label>
+
+                <input
+                  type="text"
+                  name="name"
+                  value={formData.name}
+                  onChange={onFieldChange}
+                  required
+                  className="w-full h-12 px-5 rounded-2xl bg-canvas border border-border focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 outline-hidden transition-all font-medium text-main"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase tracking-widest text-muted ml-1">
+                  Email
+                </label>
+
+                <input
+                  type="email"
+                  name="email"
+                  value={formData.email}
+                  onChange={onFieldChange}
+                  required
+                  className="w-full h-12 px-5 rounded-2xl bg-canvas border border-border focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 outline-hidden transition-all font-medium text-main"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase tracking-widest text-muted ml-1">
+                  Password
+                </label>
+
+                <input
+                  type="password"
+                  name="password"
+                  value={formData.password}
+                  onChange={onFieldChange}
+                  required
+                  minLength={8}
+                  className="w-full h-12 px-5 rounded-2xl bg-canvas border border-border focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 outline-hidden transition-all font-bold text-main"
+                />
+
+                {formData.password &&
+                  (() => {
+                    const strength = getPasswordStrength(formData.password);
+
+                    return (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex gap-1">
+                          {[1, 2, 3, 4].map((i) => (
+                            <div
+                              key={i}
+                              className={`h-1 flex-1 rounded-full transition-all duration-300 ${
+                                strength.score >= i ? strength.color : "bg-border"
+                              }`}
+                            />
+                          ))}
+                        </div>
+
+                        <p
+                          className={`text-[10px] font-black uppercase tracking-widest ${
+                            strength.score <= 1
+                              ? "text-red-500"
+                              : strength.score === 2
+                                ? "text-orange-500"
+                                : strength.score === 3
+                                  ? "text-yellow-500"
+                                  : "text-teal-500"
+                          }`}
+                        >
+                          {strength.label} password
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                <p className="text-[10px] text-muted font-medium ml-1">
+                  Min 8 chars · Uppercase · Number · Special character
+                </p>
+              </div>
+
+              <div className="flex items-start gap-3 p-4 rounded-2xl bg-teal-500/5 border border-teal-500/10">
+                <ShieldAlert className="w-5 h-5 text-teal-500 shrink-0" />
+
+                <p className="text-[10px] text-muted font-bold leading-relaxed uppercase tracking-tight">
+                  This will create a regular admin account. Only Super Admins can manage other
+                  accounts.
+                </p>
+              </div>
+
+              {submitError && (
+                <p className="text-red-500 text-xs font-bold uppercase tracking-tight">
+                  {submitError}
+                </p>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsAddAdminOpen(false);
+                    setSubmitError(null);
+                  }}
+                  className="flex-1 h-14 rounded-2xl border border-border font-bold uppercase tracking-widest text-[11px] hover:bg-canvas-alt transition-all"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="flex-2 h-14 rounded-2xl bg-teal-500 text-white font-bold uppercase tracking-widest text-[11px] hover:bg-teal-600 shadow-xl shadow-teal-500/20 transition-all disabled:opacity-50"
+                >
+                  {isSubmitting ? "Creating..." : "Create Admin"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Delete Modal */}
       {deleteModal.open && (

@@ -32,35 +32,35 @@ const FALLBACK_ACTIVITIES = [
     type: "user",
     title: "New User Registered",
     description: "Rahul Sharma joined the platform",
-    timeLabel: "2 min ago",
+    timeLabel: "Example",
   },
   {
     id: "fallback-enrollment-1",
     type: "enrollment",
     title: "Course Enrolled",
     description: "Priya Singh enrolled in React.js Masterclass",
-    timeLabel: "5 min ago",
+    timeLabel: "Example",
   },
   {
     id: "fallback-payment-1",
     type: "payment",
     title: "Payment Received",
     description: "₹1,499 paid by Aman Verma",
-    timeLabel: "8 min ago",
+    timeLabel: "Example",
   },
   {
     id: "fallback-certificate-1",
     type: "certificate",
     title: "Certificate Issued",
     description: "Neha Kapoor earned Python Basics certificate",
-    timeLabel: "12 min ago",
+    timeLabel: "Example",
   },
 ];
 
 function formatRelativeTime(dateInput) {
-  if (!dateInput) return "Just now";
+  if (!dateInput) return "Time unavailable";
   const timestamp = new Date(dateInput).getTime();
-  if (Number.isNaN(timestamp)) return "Just now";
+  if (Number.isNaN(timestamp)) return "Time unavailable";
 
   const diffMs = Math.max(0, Date.now() - timestamp);
   const minute = 60 * 1000;
@@ -125,7 +125,17 @@ function buildActivitiesFromApi(enrollmentsResponse, paymentsResponse, limit) {
   });
 
   const paymentItems = rawPayments
-    .filter((item) => Number(item.amount) > 0)
+    .filter((item) => {
+      // The payments API defaults an omitted legacy status to paid.
+      const status = String(item.status ?? item.paymentStatus ?? "paid")
+        .trim()
+        .toLowerCase();
+      return (
+        ["paid", "completed", "success", "succeeded"].includes(status) &&
+        Number.isFinite(Number(item.amount)) &&
+        Number(item.amount) > 0
+      );
+    })
     .slice(0, limit)
     .map((item, idx) => {
       const userName = item.userName || item.user || "A student";
@@ -141,22 +151,9 @@ function buildActivitiesFromApi(enrollmentsResponse, paymentsResponse, limit) {
       };
     });
 
-  // Interleave enrollments and payments sorted by recency so both event types stay visible
-  const sortedEnrollments = [...enrollmentItems].sort((a, b) => b.sortTime - a.sortTime);
-  const sortedPayments = [...paymentItems].sort((a, b) => b.sortTime - a.sortTime);
-
-  const combined = [];
-  const maxLen = Math.max(sortedEnrollments.length, sortedPayments.length);
-  for (let i = 0; i < maxLen && combined.length < limit; i += 1) {
-    if (sortedEnrollments[i] && combined.length < limit) {
-      combined.push(sortedEnrollments[i]);
-    }
-    if (sortedPayments[i] && combined.length < limit) {
-      combined.push(sortedPayments[i]);
-    }
-  }
-
-  return combined;
+  return [...enrollmentItems, ...paymentItems]
+    .sort((a, b) => b.sortTime - a.sortTime)
+    .slice(0, limit);
 }
 
 function RecentActivityFeed({
@@ -164,6 +161,7 @@ function RecentActivityFeed({
   limit = 4,
   viewAllTo = "/enrollments",
 }) {
+  const [partial, setPartial] = useState(false);
   const [activities, setActivities] = useState(
     Array.isArray(providedActivities) && providedActivities.length > 0
       ? providedActivities.slice(0, limit)
@@ -173,6 +171,7 @@ function RecentActivityFeed({
 
   useEffect(() => {
     if (Array.isArray(providedActivities)) {
+      setPartial(false);
       setActivities(
         providedActivities.length > 0
           ? providedActivities.slice(0, limit)
@@ -194,6 +193,7 @@ function RecentActivityFeed({
 
         if (!isMounted) return;
 
+        setPartial(enrollmentsRes.status === "rejected" || paymentsRes.status === "rejected");
         const enrollmentsData = enrollmentsRes.status === "fulfilled" ? enrollmentsRes.value : null;
         const paymentsData = paymentsRes.status === "fulfilled" ? paymentsRes.value : null;
 
@@ -241,6 +241,16 @@ function RecentActivityFeed({
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </Link>
         </div>
+
+        {!loading && activities.some((item) => FALLBACK_ACTIVITIES.includes(item)) ? (
+          <p role="status" className="mb-3 rounded-lg bg-amber-100 p-3 text-sm text-amber-950">
+            Sample activity only. No live activity is available.
+          </p>
+        ) : !loading && partial ? (
+          <p role="status" className="mb-3 text-sm text-muted">
+            Some recent activity could not be loaded.
+          </p>
+        ) : null}
 
         {/* Vertical Timeline List */}
         {loading ? (

@@ -2,6 +2,7 @@ import { createElement, useEffect, useState } from "react";
 import { callApi } from "../utils/api";
 import { BookOpen, Users, GraduationCap, CreditCard } from "lucide-react";
 import RecentActivityFeed from "../components/dashboard/RecentActivityFeed";
+import PlatformAnalyticsChart from "../components/dashboard/PlatformAnalyticsChart";
 import GrowPlatformCard from "../components/dashboard/GrowPlatformCard";
 
 // Updated Metric component with predictable Tailwind styling arrays
@@ -82,6 +83,12 @@ function DashboardPage() {
           icon={CreditCard}
           type="green"
         />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="lg:col-span-8">
+          <PlatformAnalyticsChart analyticsData={stats?.analytics} />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">

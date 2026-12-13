@@ -7,10 +7,26 @@ import { AppError, forwardError } from "../utils/error.js";
 import { detectIntent } from "../services/intentService.js";
 import { normalizeHistory } from "../services/chatHistory.js";
 import { detectNavigation } from "../services/navigationService.js";
+import buildLogger from "../utils/logger.js";
+
+const log = buildLogger("CHAT");
 import { APP_ROUTES } from "../services/routeMap.js";
+import { authorizeCourseAccess } from "../utils/courseAccess.js";
 
 export const getChatContext = async (req, res, next) => {
   try {
+    const rawCourseId = req.validatedQuery?.courseId ?? req.query?.courseId;
+
+    if (rawCourseId !== undefined) {
+      const access = await authorizeCourseAccess(req.user, rawCourseId);
+      if (!access.allowed) {
+        return res.status(access.status).json({
+          success: false,
+          error: access.error,
+        });
+      }
+    }
+
     const user = await User.findByPk(req.user.id);
 
     const preferences = await Preference.findOne({
@@ -32,7 +48,6 @@ export const getChatContext = async (req, res, next) => {
       preferences: preferences || {},
     });
   } catch (error) {
-    console.error(error);
     return forwardError(
       next,
       res,
@@ -43,13 +58,14 @@ export const getChatContext = async (req, res, next) => {
         [],
         error?.message || "Failed to load context",
       ),
+      error,
     );
   }
 };
 
 export const chatWithAssistant = async (req, res, next) => {
   try {
-    const { message } = req.body;
+    const { message, courseId } = req.body;
 
     if (!message || typeof message !== "string" || !message.trim()) {
       return forwardError(
@@ -58,6 +74,19 @@ export const chatWithAssistant = async (req, res, next) => {
         new AppError("Message is required", 400, "BAD_REQUEST", [], "Message is required"),
       );
     }
+
+    let verifiedCourseId;
+    if (courseId !== undefined) {
+      const access = await authorizeCourseAccess(req.user, courseId);
+      if (!access.allowed) {
+        return res.status(access.status).json({
+          success: false,
+          error: access.error,
+        });
+      }
+      verifiedCourseId = access.courseId;
+    }
+
     const { turns: history = [], error: historyError } = normalizeHistory(req.body.history);
     if (historyError) {
       return forwardError(
@@ -222,6 +251,8 @@ export const chatWithAssistant = async (req, res, next) => {
       message,
       history,
       requestId: req.id,
+      courseId: verifiedCourseId,
+      userId: req.user.id,
     });
     if (!result.ok) {
       return res.json({ reply: result.message, route: null, error: result.category });
@@ -239,7 +270,7 @@ export const chatWithAssistant = async (req, res, next) => {
       route,
     });
   } catch (error) {
-    console.error("CHAT ERROR:", error);
+    log.error({ err: error, requestId: req.id }, "Chat error");
 
     res.status(500).json({
       message: "Failed to process chat",

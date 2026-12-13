@@ -60,7 +60,10 @@ describe("ForgotPassword", () => {
       target: { value: "invalid-email" },
     });
 
-    fireEvent.submit(screen.getByRole("button", { name: "Send Reset Link" }).closest("form"));
+    fireEvent.click(screen.getByRole("button", { name: "Send Reset Link" }));
+    expect(screen.getByLabelText("Email Address")).toHaveAccessibleDescription(
+      "Please enter a valid email address",
+    );
 
     await waitFor(() => {
       expect(screen.getByText("Please enter a valid email address")).toBeInTheDocument();
@@ -109,6 +112,7 @@ describe("ForgotPassword", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Server unavailable")).toBeInTheDocument();
+      expect(screen.getByLabelText("Email Address")).toHaveAttribute("aria-invalid", "false");
     });
   });
 
