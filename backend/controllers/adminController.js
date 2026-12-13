@@ -2,9 +2,6 @@ import Admin from "../models/Admin.js";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 import Course from "../models/Course.js";
-import buildLogger from "../utils/logger.js";
-
-const log = buildLogger("ADMIN");
 import {
   AppError,
   BadRequestError,
@@ -46,7 +43,6 @@ const registerAdmin = async (req, res, next) => {
       role: admin.role,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Register admin error");
     return forwardError(
       next,
       res,
@@ -57,6 +53,7 @@ const registerAdmin = async (req, res, next) => {
         [],
         error?.message || "Admin registration failed",
       ),
+      error,
     );
   }
 };
@@ -94,7 +91,6 @@ const loginAdmin = async (req, res, next) => {
       return forwardError(next, res, new UnauthorizedError("Invalid email or password"));
     }
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Login admin error");
     return forwardError(
       next,
       res,
@@ -105,6 +101,7 @@ const loginAdmin = async (req, res, next) => {
         [],
         error?.message || "Admin login failed",
       ),
+      error,
     );
   }
 };
@@ -146,7 +143,6 @@ const deleteAdmin = async (req, res, next) => {
     await adminToDelete.destroy();
     res.json({ message: "Admin removed" });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Delete admin error");
     return forwardError(
       next,
       res,
@@ -157,6 +153,7 @@ const deleteAdmin = async (req, res, next) => {
         [],
         error?.message || "Admin deletion failed",
       ),
+      error,
     );
   }
 };
@@ -459,7 +456,6 @@ const getAllEnrollments = async (req, res, next) => {
     // fallback
     return forwardError(next, res, new BadRequestError("Invalid type parameter"));
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Enrollments error");
     return forwardError(
       next,
       res,
@@ -470,6 +466,7 @@ const getAllEnrollments = async (req, res, next) => {
         [],
         error?.message || "Enrollment lookup failed",
       ),
+      error,
     );
   }
 };
@@ -570,7 +567,6 @@ const getAllPayments = async (req, res, next) => {
       data,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get payments error");
     return forwardError(
       next,
       res,
@@ -581,6 +577,7 @@ const getAllPayments = async (req, res, next) => {
         [],
         error?.message || "Payments lookup failed",
       ),
+      error,
     );
   }
 };
@@ -593,7 +590,6 @@ const getAllCourses = async (req, res, next) => {
       data: courses,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get courses error");
     return forwardError(
       next,
       res,
@@ -604,6 +600,7 @@ const getAllCourses = async (req, res, next) => {
         [],
         error?.message || "Course lookup failed",
       ),
+      error,
     );
   }
 };
@@ -618,7 +615,6 @@ const getAllUsers = async (req, res, next) => {
       data: users,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get users error");
     return forwardError(
       next,
       res,
@@ -629,6 +625,7 @@ const getAllUsers = async (req, res, next) => {
         [],
         error?.message || "User lookup failed",
       ),
+      error,
     );
   }
 };

@@ -1,4 +1,4 @@
-import { sendServerError } from "../utils/apiError.js";
+import { routeOf, sendServerError } from "../utils/apiError.js";
 import fs from "fs";
 import buildLogger from "../utils/logger.js";
 
@@ -58,7 +58,7 @@ const validate = (schema) => (req, res, next) => {
         {
           requestId: req.id,
           context: "VALIDATION_FAILED",
-          route: req.originalUrl?.split("?")[0],
+          route: routeOf(req),
           issues: validationIssues.map(({ location, path, code }) => ({ location, path, code })),
         },
         "Validation failed",

@@ -115,12 +115,10 @@ export const createNotification = async (
 
     return notification;
   } catch (error) {
-    log.error({ ...describeError(error) }, "Error creating notification");
-
     if (transaction) {
       throw error;
     }
-
+    log.error(describeError(error), "Error creating notification");
     return null;
   }
 };

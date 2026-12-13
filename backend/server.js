@@ -5,9 +5,7 @@ import cors from "cors";
 import path from "path";
 import { fileURLToPath } from "url";
 import healthRoutes from "./routes/healthRoutes.js";
-import buildLogger from "./utils/logger.js";
-
-const log = buildLogger("SERVER");
+import buildLogger, { logDestination } from "./utils/logger.js";
 
 import { connectDB, sequelize } from "./config/db.js";
 import { createGracefulShutdown } from "./gracefulShutdown.js";
@@ -50,6 +48,7 @@ import requestContext from "./middleware/requestContext.js";
 import { errorHandler } from "./middleware/errorMiddleware.js";
 
 import { startTokenCleanup } from "./jobs/tokenCleanup.js";
+const log = buildLogger("SERVER");
 validateEnv();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -97,7 +96,7 @@ app.use(
         }
       }
 
-      log.warn({ origin }, "Request blocked by CORS");
+      log.warn("Request blocked by CORS");
       const corsError = new Error("Not allowed by CORS");
       corsError.status = 403;
       corsError.expose = true;
@@ -166,11 +165,17 @@ const PORT = process.env.PORT || 5000;
 
 const SHUTDOWN_TIMEOUT = 10_000;
 let server;
+// Drain buffered Pino output before the explicit exits used by startup and shutdown.
+const exitServer = (code) => {
+  logDestination.flushSync();
+  process.exit(code);
+};
 const shutdown = createGracefulShutdown({
+  exit: exitServer,
   getServer: () => server,
   database: sequelize,
   timeoutMs: SHUTDOWN_TIMEOUT,
-  logger: { log: (...a) => log.info(...a), error: (...a) => log.error(...a) },
+  logger: { log: (message) => log.info(message), error: (message) => log.error(message) },
 });
 process.once("SIGTERM", () => {
   void shutdown("SIGTERM");
@@ -185,8 +190,6 @@ const startServer = async () => {
     log.info("Connecting to database...");
 
     await connectDB();
-
-    log.info("Database connected");
 
     const isDevelopment = process.env.NODE_ENV !== "production";
     const syncOptions = isDevelopment ? { alter: true } : {};
@@ -210,12 +213,12 @@ const startServer = async () => {
     });
     startTokenCleanup();
     server.listen(PORT, () => {
-      log.info({ port: PORT }, `Backend listening on http://localhost:${PORT}`);
-      log.info({ origins: allowedOrigins }, "Allowed frontend origins");
+      log.info({ port: PORT }, "Backend listening");
+      log.debug({ originCount: allowedOrigins.length }, "Frontend origins configured");
     });
   } catch {
     log.error("Backend startup failed");
-    process.exit(1);
+    exitServer(1);
   }
 };
 

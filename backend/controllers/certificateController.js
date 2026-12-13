@@ -7,9 +7,6 @@ import {
   NotFoundError,
   forwardError,
 } from "../utils/error.js";
-import buildLogger from "../utils/logger.js";
-
-const log = buildLogger("CERTIFICATE");
 
 const normalizeName = (name = "") => {
   return name
@@ -116,7 +113,6 @@ export const getCertificates = async (req, res, next) => {
 
     res.json({ stats, courses: coursesData });
   } catch (err) {
-    log.error({ err, reqId: req.id }, "Error fetching certificates");
     return forwardError(
       next,
       res,
@@ -127,6 +123,7 @@ export const getCertificates = async (req, res, next) => {
         [],
         err?.message || "Certificate lookup failed",
       ),
+      err,
     );
   }
 };
@@ -218,7 +215,6 @@ export const generateCertificate = async (req, res, next) => {
     res.setHeader("Content-Disposition", `attachment; filename=Certificate_${courseId}.pdf`);
     res.send(Buffer.from(pdfBytes));
   } catch (err) {
-    log.error({ err, reqId: req.id }, "Error generating certificate PDF");
     return forwardError(
       next,
       res,
@@ -229,6 +225,7 @@ export const generateCertificate = async (req, res, next) => {
         [],
         err?.message || "Certificate generation failed",
       ),
+      err,
     );
   }
 };

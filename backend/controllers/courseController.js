@@ -1,7 +1,9 @@
+import { getAccessToken } from "../utils/oauthClient.js";
 import { Course, Module, Lesson, LessonContent } from "../models/modelAssociations.js";
 import { sequelize } from "../config/db.js";
 import { sendServerError, logServerError, dependencyFailure } from "../utils/apiError.js";
 import { courseDuration } from "../utils/courseDuration.js";
+import { getAIServiceHeaders } from "../utils/aiService.js";
 import { AppError, ForbiddenError, NotFoundError, forwardError } from "../utils/error.js";
 import buildLogger from "../utils/logger.js";
 
@@ -72,7 +74,6 @@ const getCourses = async (req, res, next) => {
     // Directly return the mapped array so the frontend doesn't break
     res.json(rows.map(formatCourse));
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get courses error");
     return forwardError(
       next,
       res,
@@ -83,6 +84,7 @@ const getCourses = async (req, res, next) => {
         [],
         error?.message || "Failed to load courses",
       ),
+      error,
     );
   }
 };
@@ -104,7 +106,6 @@ const getCourseById = async (req, res, next) => {
 
     res.json(formatCourse(course));
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get course by ID error");
     return forwardError(
       next,
       res,
@@ -115,6 +116,7 @@ const getCourseById = async (req, res, next) => {
         [],
         error?.message || "Failed to load course",
       ),
+      error,
     );
   }
 };
@@ -163,7 +165,7 @@ const getMyCourses = async (req, res) => {
       })),
     );
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "My courses error");
+    log.error({ err: error, requestId: req.id }, "My courses error");
     res.status(500).json({
       success: false,
       message: "Failed to fetch your courses. Please try again.",
@@ -282,7 +284,6 @@ const getCourseLearningData = async (req, res, next) => {
       currentLesson,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get course learning data error");
     return forwardError(
       next,
       res,
@@ -293,6 +294,7 @@ const getCourseLearningData = async (req, res, next) => {
         [],
         error?.message || "Failed to load learning data",
       ),
+      error,
     );
   }
 };
@@ -337,7 +339,6 @@ const getStatsCards = async (req, res, next) => {
       certificates: 0,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get stats cards error");
     return forwardError(
       next,
       res,
@@ -348,6 +349,7 @@ const getStatsCards = async (req, res, next) => {
         [],
         error?.message || "Failed to load stats",
       ),
+      error,
     );
   }
 };
@@ -355,7 +357,7 @@ const getStatsCards = async (req, res, next) => {
 /* =========================
    ADMIN STUBS (UNCHANGED)
 ========================= */
-const addCourse = async (req, res, next) => {
+const addCourse = async (req, res, _next) => {
   try {
     const course = await Course.create({
       ...req.body,
@@ -379,26 +381,112 @@ const deleteCourse = async (req, res, next) => {
   }
 };
 
-const updateLessonVideo = async (_req, _res, next) => {
-  return forwardError(
-    next,
-    _res,
-    new AppError(
-      "Not Implemented",
-      501,
-      "NOT_IMPLEMENTED",
-      [],
-      "updateLessonVideo not implemented",
-    ),
-  );
+const updateLessonVideo = async (req, res, next) => {
+  try {
+    const { courseId, lessonId } = req.params;
+    const { videoUrl } = req.body;
+
+    const course = await Course.findByPk(courseId);
+    if (!course) {
+      return forwardError(next, res, new NotFoundError("Course not found"));
+    }
+
+    const lesson = await Lesson.findByPk(lessonId);
+    if (!lesson) {
+      return forwardError(next, res, new NotFoundError("Lesson not found"));
+    }
+
+    const module = await Module.findOne({
+      where: { id: lesson.moduleId, courseId: course.id },
+    });
+    if (!module) {
+      return forwardError(
+        next,
+        res,
+        new NotFoundError("Lesson does not belong to the specified course"),
+      );
+    }
+
+    lesson.youtubeUrl = videoUrl;
+    await lesson.save();
+
+    return res.json(lesson);
+  } catch (error) {
+    return sendServerError(req, res, error, "courseController.updateLessonVideo");
+  }
 };
 
-const addSubtopics = async (_req, _res, next) => {
-  return forwardError(
-    next,
-    _res,
-    new AppError("Not Implemented", 501, "NOT_IMPLEMENTED", [], "addSubtopics not implemented"),
-  );
+const addSubtopics = async (req, res, next) => {
+  try {
+    const { courseId } = req.params;
+    const { moduleId, subtopics } = req.body;
+
+    const outcome = await sequelize.transaction(async (transaction) => {
+      const course = await Course.findByPk(courseId, { transaction });
+      if (!course) return { missing: "course" };
+
+      const module = await Module.findOne({
+        where: { id: moduleId, courseId },
+        transaction,
+        lock: true,
+      });
+      if (!module) return { missing: "module" };
+
+      const maxOrder =
+        (await Lesson.max("order", {
+          where: { moduleId },
+          transaction,
+        })) || 0;
+
+      const results = [];
+      for (const [index, subtopic] of subtopics.entries()) {
+        const topics = subtopic.topics ?? [];
+        const tools = subtopic.tools ?? [];
+        const activities = subtopic.activities ?? [];
+
+        const lesson = await Lesson.create(
+          {
+            moduleId,
+            title: subtopic.title,
+            duration: "5 mins",
+            type: "text",
+            order: maxOrder + index + 1,
+          },
+          { transaction },
+        );
+
+        await LessonContent.create(
+          {
+            lessonId: lesson.id,
+            introduction: subtopic.goal ?? null,
+            keyConcepts: { topics, tools, activities },
+          },
+          { transaction },
+        );
+
+        results.push({
+          id: lesson.id,
+          title: subtopic.title,
+          goal: subtopic.goal ?? null,
+          topics,
+          tools,
+          activities,
+        });
+      }
+      return { results };
+    });
+
+    if (outcome.missing === "course") {
+      return forwardError(next, res, new NotFoundError("Course not found"));
+    }
+    if (outcome.missing === "module") {
+      return forwardError(next, res, new NotFoundError("Module not found for this course"));
+    }
+
+    return res.status(201).json(outcome.results);
+  } catch (error) {
+    return sendServerError(req, res, error, "courseController.addSubtopics");
+  }
 };
 
 const hasValidTitledItems = (items) =>
@@ -558,10 +646,21 @@ const generateCourseSyllabusWithAI = async (req, res, next) => {
     const course = await Course.findByPk(id);
     if (!course) return forwardError(next, res, new NotFoundError("Course not found"));
 
-    // 1. Call Python AI Service
+    // 1. Get OAuth2 service token and call Python AI Service
+    const accessToken = await getAccessToken().catch(() => null);
+
+    if (!accessToken) {
+      logServerError(req, dependencyFailure("AI_SERVICE_AUTH_FAILED"), "generateSyllabus.auth");
+      return syllabusUnavailable(req, res);
+    }
+
     const aiResponse = await fetch(`${process.env.AI_SERVICE_URL}/generate-syllabus`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+        ...getAIServiceHeaders(),
+      },
       body: JSON.stringify({
         course_title: course.title,
         category: course.category,

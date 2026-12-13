@@ -1,12 +1,14 @@
 import { apiFetch as fetch } from "../lib/api";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Lock, Moon, Sun, Check, X } from "lucide-react";
+import { Eye, EyeOff, Moon, Sun } from "lucide-react";
 import { Helmet } from "react-helmet-async";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import AuthLayout from "../components/auth/AuthLayout";
 import SocialLogin from "../components/auth/SocialLogin";
+import PasswordChecklist from "../components/auth/PasswordChecklist.jsx";
+import { passwordSchema, getPasswordChecks } from "../lib/passwordRules.js";
 import toast from "react-hot-toast";
 import { z } from "zod";
 import API_BASE_URL from "../lib/api";
@@ -20,41 +22,39 @@ const signupSchema = z.object({
     .string()
     .min(3, "Username must be at least 3 characters")
     .max(20, "Username too long"),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
-    .regex(/[a-z]/, "Password must contain at least one lowercase letter")
-    .regex(/[0-9]/, "Password must contain at least one number")
-    .regex(/[!@#$%^&*(),.?":{}|<>]/, "Password must contain at least one symbol"),
+  password: passwordSchema,
 });
 
 /* FormInput stays UI-only */
-const FormInput = ({ label, type, placeholder, value, onChange }) => {
+const FormInput = ({ id, label, type, placeholder, value, onChange, autoComplete, error }) => {
   return (
     <div className="mb-3">
-      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+      <label
+        htmlFor={id}
+        className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5"
+      >
         {label}
       </label>
       <input
+        id={id}
         type={type}
+        autoComplete={autoComplete}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
         className="w-full px-3 py-2 rounded-lg bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00BEA5] focus:border-transparent transition-all dark:bg-[#0f172a] dark:border-gray-700 dark:text-white dark:placeholder-gray-500"
         placeholder={placeholder}
         value={value}
         onChange={onChange}
         required
       />
+      {error && (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-red-500">
+          {error}
+        </p>
+      )}
     </div>
   );
 };
-
-/* Password Validation UI Helper */
-const ValidationItem = ({ label, met }) => (
-  <div className={`flex items-center gap-1 ${met ? "text-green-500" : "text-gray-400"}`}>
-    {met ? <Check size={10} /> : <X size={10} />}
-    <span className="text-[10px]">{label}</span>
-  </div>
-);
 
 const SignUpPage = () => {
   /* 🔹 NEW STATES FOR NAMES */
@@ -65,21 +65,14 @@ const SignUpPage = () => {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
 
   const { login } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
   /* 🔹 PASSWORD REQUIREMENTS LOGIC */
-  const passwordRequirements = {
-    length: password.length >= 8,
-    capital: /[A-Z]/.test(password),
-    lower: /[a-z]/.test(password),
-    number: /[0-9]/.test(password),
-    symbol: /[!@#$%^&*(),.?":{}|<>]/.test(password),
-  };
-
-  const isPasswordValid = Object.values(passwordRequirements).every(Boolean);
+  const isPasswordValid = Object.values(getPasswordChecks(password)).every(Boolean);
 
   const togglePasswordVisibility = () => {
     setShowPassword((prev) => !prev);
@@ -87,6 +80,7 @@ const SignUpPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFieldErrors({});
     try {
       const validationResult = signupSchema.parse({
         firstName,
@@ -129,11 +123,29 @@ const SignUpPage = () => {
       navigate("/complete-profile");
     } catch (error) {
       if (error instanceof z.ZodError) {
+        const errors = {};
+
+        error.issues.forEach((issue) => {
+          const field = issue.path[0];
+          if (field) {
+            errors[field] ??= issue.message;
+          }
+        });
+
+        setFieldErrors(errors);
         toast.error(error.issues[0].message);
       } else {
-        const fieldErrors = getFieldErrors(error);
+        const apiFieldErrors = getFieldErrors(error);
+        const usernameError = apiFieldErrors.username || apiFieldErrors.name;
+        setFieldErrors({ ...apiFieldErrors, username: usernameError });
+
         toast.error(
-          fieldErrors.email || fieldErrors.password || getErrorMessage(error, "Sign up failed"),
+          apiFieldErrors.firstName ||
+            apiFieldErrors.lastName ||
+            apiFieldErrors.email ||
+            usernameError ||
+            apiFieldErrors.password ||
+            getErrorMessage(error, "Sign up failed"),
         );
       }
     } finally {
@@ -151,6 +163,7 @@ const SignUpPage = () => {
           <Sun size={16} className="text-gray-500" />
           <input
             type="checkbox"
+            aria-label="Dark mode"
             checked={isDark}
             onChange={toggleTheme}
             className="cursor-pointer"
@@ -168,58 +181,100 @@ const SignUpPage = () => {
         <meta property="og:title" content="Sign Up | UptoSkills" />
         <meta property="og:type" content="website" />
       </Helmet>
-      <form onSubmit={handleSubmit} className="space-y-3">
+      <form noValidate onSubmit={handleSubmit} className="space-y-3">
         {/* 🔹 FIRST & LAST NAME ROW */}
         <div className="grid grid-cols-2 gap-3">
           <FormInput
+            id="signup-first-name"
             label="First Name"
             type="text"
             placeholder="John"
             value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
+            onChange={(e) => {
+              setFirstName(e.target.value);
+              setFieldErrors((prev) => ({ ...prev, firstName: undefined }));
+            }}
+            autoComplete="given-name"
+            error={fieldErrors.firstName}
           />
           <FormInput
+            id="signup-last-name"
             label="Last Name"
             type="text"
             placeholder="Doe"
             value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
+            onChange={(e) => {
+              setLastName(e.target.value);
+              setFieldErrors((prev) => ({ ...prev, lastName: undefined }));
+            }}
+            autoComplete="family-name"
+            error={fieldErrors.lastName}
           />
         </div>
 
         <FormInput
+          id="signup-email"
           label="Email Address"
           type="email"
           placeholder="Enter your email here"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            setFieldErrors((prev) => ({ ...prev, email: undefined }));
+          }}
+          autoComplete="email"
+          error={fieldErrors.email}
         />
 
         <FormInput
+          id="signup-username"
           label="Choose a Username"
           type="text"
           placeholder="Enter your username here"
           value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            setFieldErrors((prev) => ({ ...prev, username: undefined }));
+          }}
+          autoComplete="username"
+          error={fieldErrors.username}
         />
 
         {/* Password */}
         <div className="mb-3 relative">
-          <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+          <label
+            htmlFor="signup-password"
+            className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1.5"
+          >
             Create a Password
           </label>
           <div className="relative">
             <input
+              id="signup-password"
+              autoComplete="new-password"
+              aria-invalid={
+                Boolean(fieldErrors.password) || (password.length > 0 && !isPasswordValid)
+              }
+              aria-describedby={
+                fieldErrors.password
+                  ? "signup-password-hint signup-password-error"
+                  : "signup-password-hint"
+              }
               type={showPassword ? "text" : "password"}
               className="w-full px-3 py-2 rounded-lg bg-gray-50 border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#00BEA5] focus:border-transparent transition-all dark:bg-[#0f172a] dark:border-gray-700 dark:text-white dark:placeholder-gray-500"
               placeholder="••••••••••"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setFieldErrors((prev) => ({ ...prev, password: undefined }));
+              }}
               minLength={8}
               required
             />
             <button
               type="button"
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
               onClick={togglePasswordVisibility}
               className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
             >
@@ -228,13 +283,14 @@ const SignUpPage = () => {
           </div>
 
           {/* 🔹 PASSWORD CHECKLIST UI */}
-          <div className="mt-2 grid grid-cols-2 gap-1">
-            <ValidationItem label="8+ Characters" met={passwordRequirements.length} />
-            <ValidationItem label="Uppercase" met={passwordRequirements.capital} />
-            <ValidationItem label="Lowercase" met={passwordRequirements.lower} />
-            <ValidationItem label="Number" met={passwordRequirements.number} />
-            <ValidationItem label="Symbol" met={passwordRequirements.symbol} />
+          <div id="signup-password-hint">
+            <PasswordChecklist password={password} />
           </div>
+          {fieldErrors.password && (
+            <p id="signup-password-error" role="alert" className="mt-1 text-xs text-red-500">
+              {fieldErrors.password}
+            </p>
+          )}
         </div>
 
         <button

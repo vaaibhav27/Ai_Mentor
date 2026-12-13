@@ -7,9 +7,7 @@ import { createNotification } from "./notificationController.js";
 import AdminNotification from "../models/AdminNotification.js";
 import { sequelize } from "../config/db.js";
 import { sendServerError } from "../utils/apiError.js";
-import buildLogger from "../utils/logger.js";
 
-const log = buildLogger("COMMUNITY");
 import {
   AppError,
   ConflictError,
@@ -18,6 +16,30 @@ import {
   UnauthorizedError,
   forwardError,
 } from "../utils/error.js";
+import { checkPostAccess, getEnrolledCourseIds, isAdminUser } from "../utils/communityAccess.js";
+
+const POST_INTERACTION_DENIED_MESSAGE =
+  "You must be enrolled in this course to interact with its community posts";
+
+/**
+ * Check that the logged-in user may act on `post`.
+ * Returns an error to forward to the client, or null when access is allowed.
+ * The user always comes from the verified token (req.user), never from the request body.
+ */
+const getPostAccessError = async (
+  req,
+  post,
+  { deniedMessage = POST_INTERACTION_DENIED_MESSAGE, blockHidden = true } = {},
+) => {
+  const needsEnrollmentLookup = req.user && post?.type === "course" && !isAdminUser(req.user);
+  const userRecord = needsEnrollmentLookup ? await User.findByPk(req.user.id) : null;
+
+  const denial = checkPostAccess({ user: req.user, userRecord, post, blockHidden });
+  if (denial === "unauthenticated") return new UnauthorizedError("Not authorized");
+  if (denial === "not_found") return new NotFoundError("Post not found");
+  if (denial === "not_enrolled") return new ForbiddenError(deniedMessage);
+  return null;
+};
 
 // @desc    Get course community stats (list of courses with post counts)
 // @route   GET /api/community/courses
@@ -51,7 +73,6 @@ const getCourseCommunityStats = async (req, res, next) => {
 
     res.json(Object.values(courseMap));
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get course community stats error");
     return forwardError(
       next,
       res,
@@ -62,6 +83,7 @@ const getCourseCommunityStats = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -121,7 +143,6 @@ const getCourseDiscussions = async (req, res, next) => {
     res.set("X-Pages", Math.ceil(count / sanitizedLimit));
     res.json(posts);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get course discussions error");
     return forwardError(
       next,
       res,
@@ -132,6 +153,7 @@ const getCourseDiscussions = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -180,7 +202,6 @@ const getGlobalDiscussions = async (req, res, next) => {
     res.set("X-Pages", Math.ceil(count / sanitizedLimit));
     res.json(posts);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get global discussions error");
     return forwardError(
       next,
       res,
@@ -191,6 +212,7 @@ const getGlobalDiscussions = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -258,7 +280,6 @@ const createCommunityPost = async (req, res, next) => {
 
     res.status(201).json(populated);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Create community post error");
     return forwardError(
       next,
       res,
@@ -269,6 +290,7 @@ const createCommunityPost = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -326,7 +348,6 @@ const editCommunityPost = async (req, res, next) => {
 
     res.json(updated);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Edit community post error");
     return forwardError(
       next,
       res,
@@ -337,6 +358,7 @@ const editCommunityPost = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -388,7 +410,6 @@ const deleteCommunityPost = async (req, res, next) => {
     });
     res.json({ message: "Post deleted successfully" });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Delete community post error");
     return forwardError(
       next,
       res,
@@ -399,6 +420,7 @@ const deleteCommunityPost = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -414,6 +436,9 @@ const likeCommunityPost = async (req, res, next) => {
 
     const post = await CommunityPost.findByPk(req.params.id);
     if (!post) return forwardError(next, res, new NotFoundError("Post not found"));
+
+    const accessError = await getPostAccessError(req, post);
+    if (accessError) return forwardError(next, res, accessError);
 
     const userId = req.user.id;
     let likes = [...(post.likes || [])];
@@ -444,7 +469,6 @@ const likeCommunityPost = async (req, res, next) => {
 
     res.json(updated);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Like community post error");
     return forwardError(
       next,
       res,
@@ -455,6 +479,7 @@ const likeCommunityPost = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -470,6 +495,9 @@ const dislikeCommunityPost = async (req, res, next) => {
 
     const post = await CommunityPost.findByPk(req.params.id);
     if (!post) return forwardError(next, res, new NotFoundError("Post not found"));
+
+    const accessError = await getPostAccessError(req, post);
+    if (accessError) return forwardError(next, res, accessError);
 
     const userId = req.user.id;
     let dislikes = [...(post.dislikes || [])];
@@ -500,7 +528,6 @@ const dislikeCommunityPost = async (req, res, next) => {
 
     res.json(updated);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Dislike community post error");
     return forwardError(
       next,
       res,
@@ -511,6 +538,7 @@ const dislikeCommunityPost = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -586,7 +614,6 @@ const replyCommunityPost = async (req, res, next) => {
 
     res.json(updated);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Reply community post error");
     return forwardError(
       next,
       res,
@@ -597,6 +624,7 @@ const replyCommunityPost = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -615,8 +643,27 @@ const getAllCoursePosts = async (req, res, next) => {
     const sanitizedLimit = limitNum > 0 ? limitNum : 10;
     const offset = (sanitizedPage - 1) * sanitizedLimit;
 
+    const where = { type: "course", hiddenAt: null };
+
+    // Learners only see discussions of courses they are enrolled in, the same
+    // rule getCourseDiscussions applies. Admins keep access through an explicit role check.
+    if (!isAdminUser(req.user)) {
+      const user = await User.findByPk(req.user.id);
+      const enrolledCourseIds = getEnrolledCourseIds(user);
+
+      if (enrolledCourseIds.length === 0) {
+        res.set("X-Total-Count", 0);
+        res.set("X-Page", sanitizedPage);
+        res.set("X-Limit", sanitizedLimit);
+        res.set("X-Pages", 0);
+        return res.json([]);
+      }
+
+      where.courseId = { [Op.in]: enrolledCourseIds };
+    }
+
     const { count, rows: posts } = await CommunityPost.findAndCountAll({
-      where: { type: "course", hiddenAt: null },
+      where,
       include: [
         {
           model: User,
@@ -640,7 +687,6 @@ const getAllCoursePosts = async (req, res, next) => {
     res.set("X-Pages", Math.ceil(count / sanitizedLimit));
     res.json(posts);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Get all course posts error");
     return forwardError(
       next,
       res,
@@ -651,6 +697,7 @@ const getAllCoursePosts = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -668,6 +715,11 @@ const reportContent = async (req, res, next) => {
 
     const post = await CommunityPost.findByPk(req.params.id);
     if (!post) return forwardError(next, res, new NotFoundError("Post not found"));
+
+    const accessError = await getPostAccessError(req, post, {
+      deniedMessage: "You must be enrolled in this course to report its content",
+    });
+    if (accessError) return forwardError(next, res, accessError);
 
     // Prevent users from reporting their own content
     if (replyId) {
@@ -746,7 +798,6 @@ const reportContent = async (req, res, next) => {
 
     res.status(201).json({ message: "Report submitted successfully", report });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Report content error");
     return forwardError(
       next,
       res,
@@ -757,6 +808,7 @@ const reportContent = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -782,7 +834,6 @@ const getReports = async (_req, res, next) => {
 
     res.json(reports);
   } catch (error) {
-    log.error({ err: error }, "Get reports error");
     return forwardError(
       next,
       res,
@@ -793,6 +844,7 @@ const getReports = async (_req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -945,6 +997,10 @@ const editReply = async (req, res, next) => {
     const post = await CommunityPost.findByPk(req.params.id);
     if (!post) return forwardError(next, res, new NotFoundError("Post not found"));
 
+    // A learner must still be enrolled in the course to change their reply.
+    const accessError = await getPostAccessError(req, post, { blockHidden: false });
+    if (accessError) return forwardError(next, res, accessError);
+
     const replies = [...(post.replies || [])];
     const replyIndex = replies.findIndex((r) => r.id === req.params.replyId);
 
@@ -981,7 +1037,6 @@ const editReply = async (req, res, next) => {
 
     res.json(updated);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Edit reply error");
     return forwardError(
       next,
       res,
@@ -992,6 +1047,7 @@ const editReply = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -1007,6 +1063,10 @@ const deleteReply = async (req, res, next) => {
 
     const post = await CommunityPost.findByPk(req.params.id);
     if (!post) return forwardError(next, res, new NotFoundError("Post not found"));
+
+    // A learner must still be enrolled in the course to delete their reply.
+    const accessError = await getPostAccessError(req, post, { blockHidden: false });
+    if (accessError) return forwardError(next, res, accessError);
 
     const replies = [...(post.replies || [])];
     const replyIndex = replies.findIndex((r) => r.id === req.params.replyId);
@@ -1039,7 +1099,6 @@ const deleteReply = async (req, res, next) => {
 
     res.json(updated);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Delete reply error");
     return forwardError(
       next,
       res,
@@ -1050,6 +1109,7 @@ const deleteReply = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -1101,7 +1161,6 @@ const unhideContent = async (req, res, next) => {
       post: updated,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Unhide content error");
     return forwardError(
       next,
       res,
@@ -1112,6 +1171,7 @@ const unhideContent = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };

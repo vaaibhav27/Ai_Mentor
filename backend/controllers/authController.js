@@ -3,7 +3,7 @@ import User from "../models/User.js";
 import jwt from "jsonwebtoken";
 import { Op } from "sequelize";
 import { ensureProfileCompleteness, formatFullName } from "../utils/userUtils.js";
-import admin from "firebase-admin";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { authServices } from "../services/authExternalServices.js";
 import {
   AppError,
@@ -21,13 +21,13 @@ const log = buildLogger("AUTH_CTRL");
 // Initialize Firebase Admin only outside tests and only when real keys are provided.
 if (process.env.NODE_ENV !== "test") {
   if (
-    !admin.apps.length &&
+    !getApps().length &&
     process.env.FIREBASE_PRIVATE_KEY &&
     process.env.FIREBASE_PRIVATE_KEY.length > 50
   ) {
     try {
-      admin.initializeApp({
-        credential: admin.credential.cert({
+      initializeApp({
+        credential: cert({
           projectId: process.env.FIREBASE_PROJECT_ID,
           clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
           privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
@@ -85,7 +85,6 @@ const register = async (req, res, next) => {
       token: generateToken(user.id),
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Register error");
     return forwardError(
       next,
       res,
@@ -96,6 +95,7 @@ const register = async (req, res, next) => {
         [],
         error?.message || "Unknown registration error",
       ),
+      error,
     );
   }
 };
@@ -150,7 +150,6 @@ const login = async (req, res, next) => {
       return forwardError(next, res, new UnauthorizedError("Invalid email or password"));
     }
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Login error");
     return forwardError(
       next,
       res,
@@ -161,6 +160,7 @@ const login = async (req, res, next) => {
         [],
         error?.message || "Unknown login error",
       ),
+      error,
     );
   }
 };
@@ -170,7 +170,7 @@ const refreshAvatarInBackground = async (userId, googlePictureUrl) => {
   try {
     const user = await User.findByPk(userId);
     if (!user) {
-      log.warn({ userId }, "Skipping background avatar refresh: user not found");
+      log.warn("Skipping background avatar refresh: user not found");
       return;
     }
 
@@ -305,7 +305,6 @@ const googleLogin = async (req, res, next) => {
       token,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Google login error");
     return forwardError(
       next,
       res,
@@ -316,6 +315,7 @@ const googleLogin = async (req, res, next) => {
         [],
         error?.message || "Google login failed",
       ),
+      error,
     );
   }
 };
@@ -375,7 +375,6 @@ const forgotPassword = async (req, res, next) => {
 
       res.status(200).json(genericResponse);
     } catch {
-      log.error("Email could not be sent");
       user.resetPasswordToken = null;
       user.resetPasswordExpires = null;
       await user.save();
@@ -392,7 +391,6 @@ const forgotPassword = async (req, res, next) => {
       );
     }
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Forgot password error");
     return forwardError(
       next,
       res,
@@ -403,6 +401,7 @@ const forgotPassword = async (req, res, next) => {
         [],
         error?.message || "Forgot password failed",
       ),
+      error,
     );
   }
 };
@@ -446,7 +445,6 @@ const resetPassword = async (req, res, next) => {
 
     res.status(200).json({ message: "Password updated successfully" });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Reset password error");
     return forwardError(
       next,
       res,
@@ -457,6 +455,7 @@ const resetPassword = async (req, res, next) => {
         [],
         error?.message || "Reset password failed",
       ),
+      error,
     );
   }
 };

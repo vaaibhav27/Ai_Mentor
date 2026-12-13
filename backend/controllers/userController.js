@@ -58,7 +58,6 @@ const changePassword = async (req, res, next) => {
 
     res.json({ message: "Password updated successfully" });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Change password error");
     return forwardError(
       next,
       res,
@@ -69,6 +68,7 @@ const changePassword = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -99,7 +99,6 @@ const getUserProfile = async (req, res, next) => {
       purchasedCourses: user.purchasedCourses,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Profile error");
     return forwardError(
       next,
       res,
@@ -110,6 +109,7 @@ const getUserProfile = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -223,7 +223,7 @@ const purchaseCourse = async (req, res, next) => {
         metadata: { courseId: normalizedCourseId },
       });
     } catch (notificationError) {
-      log.error({ err: notificationError, reqId: req.id }, "Enrollment notification error");
+      log.error({ err: notificationError, requestId: req.id }, "Enrollment notification error");
     }
 
     return res.status(200).json({
@@ -231,7 +231,6 @@ const purchaseCourse = async (req, res, next) => {
       purchasedCourses,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Purchase error");
     return forwardError(
       next,
       res,
@@ -242,6 +241,7 @@ const purchaseCourse = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -307,7 +307,6 @@ const updateCourseProgress = async (req, res, next) => {
       purchasedCourses: user.purchasedCourses,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Progress error");
     return forwardError(
       next,
       res,
@@ -318,6 +317,7 @@ const updateCourseProgress = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -409,7 +409,6 @@ const getWatchedVideos = async (req, res, next) => {
       courses: [...uniqueCourses.values()],
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Failed to fetch watched videos");
     return forwardError(
       next,
       res,
@@ -420,6 +419,7 @@ const getWatchedVideos = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -436,7 +436,6 @@ const getUserSettings = async (req, res, next) => {
 
     res.json(user.settings);
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Failed to fetch settings");
     return forwardError(
       next,
       res,
@@ -447,6 +446,7 @@ const getUserSettings = async (req, res, next) => {
         [],
         error?.message || "Failed to fetch settings",
       ),
+      error,
     );
   }
 };
@@ -479,7 +479,6 @@ const updateUserSettings = async (req, res, next) => {
       settings: user.settings,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Failed to update settings");
     return forwardError(
       next,
       res,
@@ -490,6 +489,7 @@ const updateUserSettings = async (req, res, next) => {
         [],
         error?.message || "Failed to update settings",
       ),
+      error,
     );
   }
 };
@@ -536,7 +536,6 @@ const removeProfileAvatar = async (req, res, next) => {
       purchasedCourses: user.purchasedCourses,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Remove profile avatar error");
     return forwardError(
       next,
       res,
@@ -547,6 +546,7 @@ const removeProfileAvatar = async (req, res, next) => {
         [],
         error?.message || "Failed to remove profile photo",
       ),
+      error,
     );
   }
 };
@@ -567,15 +567,21 @@ const updateUserProfile = async (req, res, next) => {
       user.avatar_url = `/uploads/${req.file.filename}`;
     }
 
+    // Explicitly strip privileged fields that must never be changed via this
+    // endpoint. This is a defence-in-depth guard on top of the schema validation
+    // so that role / status cannot be mutated even if the schema check is bypassed.
+    // eslint-disable-next-line no-unused-vars
+    const { role: _role, status: _status, ...safeBody } = req.body;
+
     // Update text fields
-    user.firstName = req.body.firstName ?? user.firstName;
-    user.lastName = req.body.lastName ?? user.lastName;
+    user.firstName = safeBody.firstName ?? user.firstName;
+    user.lastName = safeBody.lastName ?? user.lastName;
     user.name = formatFullName(user.firstName, user.lastName);
     // Check email change
-    if (req.body.email && req.body.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
+    if (safeBody.email && safeBody.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
       const emailExists = await User.findOne({
         where: {
-          email: req.body.email.trim().toLowerCase(),
+          email: safeBody.email.trim().toLowerCase(),
         },
       });
       if (emailExists) {
@@ -584,9 +590,9 @@ const updateUserProfile = async (req, res, next) => {
         }
         return forwardError(next, res, new ConflictError("Email already in use"));
       }
-      user.email = req.body.email.trim().toLowerCase();
+      user.email = safeBody.email.trim().toLowerCase();
     }
-    user.bio = req.body.bio ?? user.bio;
+    user.bio = safeBody.bio ?? user.bio;
 
     await user.save();
 
@@ -608,7 +614,6 @@ const updateUserProfile = async (req, res, next) => {
     if (req.file?.path) {
       fs.unlink(req.file.path, () => {});
     }
-    log.error({ err: error, reqId: req.id }, "Update profile error");
     return forwardError(
       next,
       res,
@@ -619,6 +624,7 @@ const updateUserProfile = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -639,7 +645,6 @@ const removePurchasedCourse = async (req, res, next) => {
 
     res.json({ message: "Course removed successfully" });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Remove course error");
     return forwardError(
       next,
       res,
@@ -650,6 +655,7 @@ const removePurchasedCourse = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };
@@ -681,14 +687,13 @@ const deleteAccount = async (req, res, next) => {
       const avatarPublicId = `user_avatars/user_${userId}`;
       await cloudinary.uploader.destroy(avatarPublicId);
     } catch (cloudinaryError) {
-      log.error({ err: cloudinaryError, reqId: req.id }, "Cloudinary avatar deletion error");
+      log.error({ err: cloudinaryError, requestId: req.id }, "Cloudinary avatar deletion error");
     }
 
     res.status(200).json({
       message: "Account Deleted Successfully",
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Delete account error");
     return forwardError(
       next,
       res,
@@ -699,6 +704,7 @@ const deleteAccount = async (req, res, next) => {
         [],
         error?.message || "Failed to delete account",
       ),
+      error,
     );
   }
 };
@@ -797,7 +803,6 @@ const completeProfile = async (req, res, next) => {
       purchasedCourses: user.purchasedCourses,
     });
   } catch (error) {
-    log.error({ err: error, reqId: req.id }, "Complete profile error");
     return forwardError(
       next,
       res,
@@ -808,6 +813,7 @@ const completeProfile = async (req, res, next) => {
         [],
         error?.message || "Server error",
       ),
+      error,
     );
   }
 };

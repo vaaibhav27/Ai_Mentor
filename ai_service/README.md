@@ -46,7 +46,7 @@ Generated media is temporary when Cloudinary delivery succeeds. The service remo
 The local environment requires:
 
 - Python 3.11 available through `python`
-- FFmpeg available on `PATH`
+- FFmpeg and ffprobe available on `PATH`
 - Redis or Memurai listening on port `6379` for queued video generation
 - `ai_service/backend/.env` with a real `GEMINI_API_KEY`
 
@@ -99,8 +99,7 @@ Create `ai_service/backend/.env` from `ai_service/backend/.env.example`.
 
 | Variable                | Requirement                                     | Behavior when unavailable                                                            |
 | ----------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `GEMINI_API_KEY`        | Required                                        | Setup and AI startup fail with a clear error                                         |
-| `GEMINI_MODEL`          | Optional                                        | Uses the default model configured by the service                                     |
+| `GEMINI_API_KEY`        | Required                                        | Setup and AI startup fail with a clear error                                         |     |
 | `GROQ_API_KEY`          | Optional                                        | Groq fallback is disabled                                                            |
 | `CLOUDINARY_CLOUD_NAME` | Optional as part of the complete Cloudinary set | Cloud delivery is disabled when the set is incomplete                                |
 | `CLOUDINARY_API_KEY`    | Optional as part of the complete Cloudinary set | Cloud delivery is disabled when the set is incomplete                                |
@@ -110,6 +109,10 @@ Create `ai_service/backend/.env` from `ai_service/backend/.env.example`.
 | `DID_SOURCE_URL`        | Optional                                        | D-ID rendering falls back to the local FFmpeg renderer                               |
 | `AI_SERVICE_LOG_LEVEL`  | Optional                                        | Uses `INFO` by default; supports `DEBUG`, `INFO`, `WARNING`, `ERROR`, and `CRITICAL` |
 | `LLM_TIMEOUT_SECONDS`   | Optional                                        | Sets the LLM call timeout in seconds; defaults to `60` when omitted                  |
+| `GEMINI_MODEL`          | Optional                                        | Uses `gemini-2.5-flash` by default for general Gemini generation                     |
+| `GEMINI_EXPLAIN_MODEL`  | Optional                                        | Uses `gemini-3.8-flash` by default for Gemini code explanations                      |
+| `GROQ_MODEL`            | Optional                                        | Uses `llama-3.3-70b-versatile` by default for general Groq generation                |
+| `GROQ_EXPLAIN_MODEL`    | Optional                                        | Uses `openai/gpt-oss-120b` by default for Groq code explanations                     |
 
 Setup output reports only variable names and `<configured>` markers. Do not commit `.env` files or share credential values.
 
@@ -156,11 +159,14 @@ For direct debugging only, the underlying entry point is `ai_service/backend/gra
 | `GET`  | `/transcript/{filename}`        | Return a generated transcript                                    |
 | `POST` | `/generate-syllabus`            | Generate a structured course syllabus                            |
 | `POST` | `/generate-flashcards`          | Generate study flashcards from a lesson transcript               |
+| `POST` | `/chunk-text`                   | Preview structure-aware chunks for submitted document text       |
 | `GET`  | `/voices`                       | Return available narration voices                                |
 | `GET`  | `/video-stream/{filename}`      | Serve a local generated video when cloud delivery is unavailable |
 | `GET`  | `/transcript-stream/{filename}` | Serve a local transcript file                                    |
 
 Use the running service's FastAPI documentation for the current request and response schemas.
+
+The authenticated user API also exposes `POST /api/ai/chunk-text`, which proxies document text to the AI service and returns chunk metadata for testing. This preview endpoint does not save documents or create embeddings.
 
 ### Filtering voices
 
@@ -232,7 +238,7 @@ For API exploration, start the service and open the FastAPI documentation at `ht
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | AI environment file is missing         | Copy `ai_service/backend/.env.example` to `ai_service/backend/.env`, add `GEMINI_API_KEY`, then run `npm run setup:ai` |
 | `GEMINI_API_KEY` is not configured     | Add a real Gemini key without sharing it, then rerun setup                                                             |
-| FFmpeg is unavailable                  | Install FFmpeg, ensure it is on `PATH`, restart the terminal, and run `npm run setup:ai`                               |
+| FFmpeg or ffprobe is unavailable       | Install FFmpeg (includes ffprobe), ensure both are on `PATH`, restart the terminal, and run `npm run setup:ai`         |
 | Redis or Memurai warning               | Start a Redis-compatible service on port `6379`; queued video generation requires it                                   |
 | D-ID configuration is missing          | The service uses the local FFmpeg fallback renderer                                                                    |
 | Cloudinary configuration is incomplete | Cloud delivery is disabled and the supported local delivery path is used                                               |

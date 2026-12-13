@@ -1,3 +1,4 @@
+import { routeOf } from "../utils/apiError.js";
 import rateLimit from "express-rate-limit";
 import { RedisStore } from "rate-limit-redis";
 import Redis from "ioredis";
@@ -228,7 +229,7 @@ export const createAIRateLimiter = (options = {}) => {
 
       // Safe logging: log event without raw user IDs, raw IPs, or raw error details
       log.warn(
-        { method: req.method, route: req.originalUrl || req.url },
+        { method: req.method, route: routeOf(req), requestId: req.id },
         "[AI Rate Limit] Rate limit exceeded",
       );
 

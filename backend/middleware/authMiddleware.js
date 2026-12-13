@@ -15,14 +15,13 @@ class AuthError extends Error {
   }
 }
 
-const logAuthFailure = (scope, classification, error = null) => {
+const logAuthFailure = (scope, classification) => {
   // Avoid logging tokens, credentials, or raw internal error messages.
   log.warn(
     {
       event: "auth_failure",
       scope,
       classification,
-      ...(error && process.env.NODE_ENV !== "production" ? { internalMessage: error.message } : {}),
     },
     "Auth failure",
   );
@@ -110,7 +109,7 @@ const respondWithAuthError = (res, error, scope) => {
     return sendError(res, error.status, error.code, error.message);
   }
 
-  logAuthFailure(scope, "auth_internal_error", error);
+  logAuthFailure(scope, "auth_internal_error");
   return sendError(res, 500, "INTERNAL_SERVER_ERROR", "Internal Server Error");
 };
 
@@ -118,6 +117,7 @@ const protect = async (req, res, next) => {
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    logAuthFailure("protect", "token_missing");
     return sendError(res, 401, "UNAUTHORIZED", "Not authorized, no token");
   }
 
@@ -137,6 +137,7 @@ const optionalProtect = async (req, res, next) => {
   }
 
   if (!authHeader.startsWith("Bearer ")) {
+    logAuthFailure("optionalProtect", "token_invalid");
     return sendError(res, 401, "UNAUTHORIZED", "Not authorized, token failed");
   }
 
@@ -153,6 +154,7 @@ const admin = (req, res, next) => {
     return next();
   }
 
+  logAuthFailure("admin", "access_denied");
   return sendError(res, 403, "FORBIDDEN", "Not authorized, admin access required");
 };
 

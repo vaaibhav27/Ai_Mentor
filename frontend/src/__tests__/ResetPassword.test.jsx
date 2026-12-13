@@ -48,7 +48,10 @@ const renderResetPassword = () =>
   );
 
 const fillResetForm = (password, confirmPassword) => {
-  const inputs = document.querySelectorAll("input");
+  const inputs = [
+    screen.getByLabelText("New Password"),
+    screen.getByLabelText("Confirm New Password"),
+  ];
 
   fireEvent.change(inputs[0], {
     target: { value: password },
@@ -91,7 +94,7 @@ describe("ResetPassword", () => {
     fireEvent.submit(screen.getByRole("button", { name: "Reset Password" }).closest("form"));
 
     await waitFor(() => {
-      expect(screen.getByText("Passwords do not match")).toBeInTheDocument();
+      expect(screen.getAllByText("Passwords do not match").length).toBeGreaterThanOrEqual(1);
     });
 
     expect(mockAxiosPost).not.toHaveBeenCalled();
@@ -139,8 +142,24 @@ describe("ResetPassword", () => {
 
     expect(passwordInput).toHaveAttribute("type", "password");
 
-    fireEvent.click(screen.getByRole("button", { name: "" }));
+    fireEvent.click(screen.getByRole("button", { name: /show password/i }));
 
     expect(passwordInput).toHaveAttribute("type", "text");
+  });
+
+  it("keeps the shared checklist and links errors to each password", () => {
+    renderResetPassword();
+    const password = screen.getByLabelText("New Password");
+    const confirm = screen.getByLabelText("Confirm New Password");
+    expect(password).toHaveAttribute("autocomplete", "new-password");
+    expect(confirm).toHaveAttribute("autocomplete", "new-password");
+    fireEvent.click(screen.getByRole("button", { name: "Reset Password" }));
+    expect(password).toHaveAccessibleDescription(/Password must be at least 8 characters/);
+    expect(confirm).toHaveAccessibleDescription("Confirm your new password");
+    fillResetForm("Example1!", "different");
+    expect(confirm).toHaveAccessibleDescription("Passwords do not match");
+    expect(password).toHaveAccessibleDescription(/Uppercase/);
+    expect(password).toHaveAttribute("aria-invalid", "false");
+    expect(mockAxiosPost).not.toHaveBeenCalled();
   });
 });

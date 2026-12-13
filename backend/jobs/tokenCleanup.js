@@ -10,7 +10,7 @@ export const cleanupExpiredTokens = async () => {
     { resetPasswordToken: null, resetPasswordExpires: null },
     { where: { resetPasswordExpires: { [Op.lt]: new Date() } } },
   );
-  log.info({ count }, `Cleared ${count} expired reset tokens`);
+  log.info({ count }, "Expired reset tokens cleared");
   return count;
 };
 
