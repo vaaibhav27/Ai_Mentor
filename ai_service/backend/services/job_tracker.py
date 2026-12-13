@@ -164,6 +164,7 @@ def mark_job_failed(
         "source_video_missing": "Video rendering failed.",
         "ffmpeg_failed": "Video rendering failed.",
         "output_missing": "Video rendering failed.",
+        "ai_disclosure_failed": "AI disclosure watermark failed.",
         "provider_failed": "AI provider generation failed.",
         "generation_failed": "Lesson generation failed.",
     }
@@ -211,6 +212,9 @@ def mark_job_ready(
             status["subtitle_url"] = subtitle_vtt_url
             status["subtitle_vtt_url"] = subtitle_vtt_url
             status["subtitle_srt_url"] = subtitle_srt_url
+            for key in ("ai_disclosure", "ai_disclosure_label"):
+                if key in meta_info:
+                    status[key] = meta_info[key]
 
             meta = status.setdefault("meta", {})
             timestamps = meta.setdefault("timestamps", {})

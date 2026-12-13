@@ -38,13 +38,18 @@ from backend.services.job_tracker import (
     remove_failed_generation_cache,
     shutdown_failed_jobs,
 )
-from backend.services.lesson_pipeline import process_lesson, run_tracked_lesson
+from backend.services.lesson_pipeline import (
+    download_avatar_source,
+    process_lesson,
+    run_tracked_lesson,
+)
 from backend.services.media_processor import (
     VIDEO_HEIGHT,
     VIDEO_WIDTH,
     build_avatar_normalization_args,
     build_fallback_ffmpeg_args,
     build_landscape_video_filter,
+    apply_ai_disclosure_watermark,
     check_ffmpeg,
     generate_tts,
     get_celebrity_video,
@@ -100,11 +105,13 @@ __all__ = [
     "build_avatar_normalization_args",
     "build_fallback_ffmpeg_args",
     "build_landscape_video_filter",
+    "apply_ai_disclosure_watermark",
     "check_ffmpeg",
     "cloudinary",
     "compute_base_filename",
     "compute_cache_key",
     "create_avatar_video",
+    "download_avatar_source",
     "generate_flashcards",
     "generate_lesson",
     "generate_lesson_script",

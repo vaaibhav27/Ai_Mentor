@@ -64,6 +64,8 @@ async def test_gemini_metadata():
     with patch("api.gemini_client.models.generate_content", return_value=mock_gemini_response), \
          patch("api.generate_tts", new_callable=AsyncMock) as mock_tts, \
          patch("api.create_avatar_video") as mock_avatar, \
+         patch("api.os.replace") as replace_file, \
+         patch("api.apply_ai_disclosure_watermark", new_callable=AsyncMock) as mock_disclosure, \
          patch("api.requests.get") as mock_get, \
          patch("api.asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=mock_process) as mock_exec, \
          patch("api.os.path.exists", return_value=True), \
@@ -79,7 +81,8 @@ async def test_gemini_metadata():
 
         # We need mock_get to return some bytes
         mock_response = MagicMock()
-        mock_response.content = b"fake video data"
+        mock_response.__enter__.return_value = mock_response
+        mock_response.iter_content.return_value = [b"fake video data"]
         mock_get.return_value = mock_response
         mock_avatar.return_value = "http://fake/video"
 
@@ -87,12 +90,20 @@ async def test_gemini_metadata():
         with patch("api.MP3", side_effect=Exception("No MP3")):
             await process_lesson(data, base_filename)
 
+    mock_response.iter_content.assert_called_once_with(chunk_size=64 * 1024)
+    assert replace_file.call_count == 2
+    replacement_calls = [call.args for call in replace_file.call_args_list]
+    assert any(src.endswith(".avatar-source.mp4.part") and dst.endswith(".avatar-source.mp4") for src, dst in replacement_calls)
+    assert any(src.endswith("test_gemini_123.mp4") and dst.endswith("test_gemini_123.mp4") for src, dst in replacement_calls)
     mock_exec.assert_awaited_once()
     ffmpeg_args = mock_exec.call_args.args
     assert ffmpeg_args[0] == "ffmpeg"
     assert "-filter_complex" in ffmpeg_args
     assert "0:a?" in ffmpeg_args
     assert job_status[base_filename]["status"] == "ready"
+    assert job_status[base_filename]["ai_disclosure"] is True
+    assert job_status[base_filename]["ai_disclosure_label"] == "AI-GENERATED CONTENT"
+    mock_disclosure.assert_awaited_once()
     assert job_status[base_filename]["meta"]["provider"] == "gemini"
     assert job_status[base_filename]["meta"]["renderer"] == "did"
     assert job_status[base_filename]["meta"]["media"] == {"width": 1280, "height": 720}
@@ -130,6 +141,8 @@ async def test_groq_metadata_and_mp3_duration():
          patch("api.groq_client.chat.completions.create", return_value=mock_groq_response), \
          patch("api.generate_tts", new_callable=AsyncMock) as mock_tts, \
          patch("api.create_avatar_video", side_effect=Exception("Avatar failed")), \
+         patch("api.os.replace"), \
+         patch("api.apply_ai_disclosure_watermark", new_callable=AsyncMock) as mock_disclosure, \
          patch("api.asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec, \
          patch("api.os.path.exists", side_effect=safe_exists), \
          patch("api.os.makedirs") as mock_makedirs, \
@@ -151,6 +164,9 @@ async def test_groq_metadata_and_mp3_duration():
             await process_lesson(data, base_filename)
 
     assert job_status[base_filename]["status"] == "ready"
+    assert job_status[base_filename]["ai_disclosure"] is True
+    assert job_status[base_filename]["ai_disclosure_label"] == "AI-GENERATED CONTENT"
+    mock_disclosure.assert_awaited_once()
     assert job_status[base_filename]["meta"]["provider"] == "groq"
     assert isinstance(job_status[base_filename]["meta"]["model"], str)
     assert job_status[base_filename]["meta"]["model"].strip()

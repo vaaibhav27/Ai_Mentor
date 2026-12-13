@@ -1,4 +1,4 @@
-
+import math
 import os
 from urllib.parse import urlsplit
 
@@ -58,6 +58,23 @@ AI_SERVICE_KEY = os.getenv("AI_SERVICE_KEY")
 
 # LLM call timeout in seconds
 LLM_TIMEOUT_SECONDS = int(os.getenv("LLM_TIMEOUT_SECONDS", "60") or "60")
+# Grace period for active jobs during service shutdown
+try:
+    JOB_SHUTDOWN_GRACE_PERIOD_SECONDS = float(
+        os.getenv("JOB_SHUTDOWN_GRACE_PERIOD_SECONDS", "30")
+    )
+except ValueError as exc:
+    raise ValueError(
+        "JOB_SHUTDOWN_GRACE_PERIOD_SECONDS must be a valid non-negative number."
+    ) from exc
+
+if (
+    not math.isfinite(JOB_SHUTDOWN_GRACE_PERIOD_SECONDS)
+    or JOB_SHUTDOWN_GRACE_PERIOD_SECONDS < 0
+):
+    raise ValueError(
+        "JOB_SHUTDOWN_GRACE_PERIOD_SECONDS must be a valid non-negative number."
+    )
 
 # Maximum concurrent lesson-generation jobs
 MAX_ACTIVE_LESSON_JOBS = int(os.getenv("MAX_ACTIVE_LESSON_JOBS", "2") or "2")
@@ -78,6 +95,12 @@ CLOUDINARY_API_SECRET = os.getenv("CLOUDINARY_API_SECRET")
 DID_API_KEY = os.getenv("DID_API_KEY")
 DID_API_URL = os.getenv("DID_API_URL", "https://api.d-id.com")
 DID_SOURCE_URL = os.getenv("DID_SOURCE_URL")
+# Maximum avatar video download size in bytes (defaults to 100 MB).
+# Limits incoming D-ID avatar video downloads to prevent memory exhaustion and disk overflow.
+MAX_AVATAR_DOWNLOAD_BYTES = int(
+    os.getenv("MAX_AVATAR_DOWNLOAD_BYTES", str(100 * 1024 * 1024))
+    or str(100 * 1024 * 1024)
+)
 
 GROQ_ENABLED = bool(GROQ_API_KEY)
 
@@ -131,6 +154,9 @@ def validate_config():
     if MAX_ACTIVE_LESSON_JOBS < 1:
         raise ValueError("MAX_ACTIVE_LESSON_JOBS must be at least 1.")
 
+    # Avatar download limit must be positive to ensure bounds are enforced
+    if MAX_AVATAR_DOWNLOAD_BYTES <= 0:
+        raise ValueError("MAX_AVATAR_DOWNLOAD_BYTES must be greater than 0.")
     # Validate PDF safety limits
     if PDF_MAX_BYTES <= 0:
         raise ValueError("PDF_MAX_BYTES must be greater than 0")
