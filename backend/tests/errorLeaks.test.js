@@ -1,3 +1,4 @@
+import { captureLogs } from "./helpers/captureLogs.js";
 import { test, describe, before, after, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -49,7 +50,7 @@ const actor = {
 };
 const token = jwt.sign({ id: actor.id, role: actor.role }, process.env.JWT_SECRET);
 
-let server, base, logSpies, currentUser;
+let server, base, logSpies, currentUser, records;
 
 before(async () => {
   server = app.listen(0);
@@ -64,6 +65,7 @@ after(() => {
 
 beforeEach(() => {
   // Spy on EVERY log level: a leak through warn/info/log must not go unnoticed
+  records = captureLogs(mock);
   logSpies = LOG_LEVELS.map((level) => mock.method(console, level, () => {}));
   // Authentication: protect() loads the token's user via User.findByPk.
   // Tests can change currentUser (e.g. to a non-admin role).
@@ -92,6 +94,7 @@ const raw = async (path, headers = {}) => {
 };
 
 const loggedText = () =>
+  JSON.stringify(records) +
   logSpies
     .flatMap((spy) =>
       spy.mock.calls.map((c) =>

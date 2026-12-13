@@ -137,8 +137,6 @@ router.post(
       } catch (razorpayErr) {
         await payment.update({ status: "failed" });
 
-        log.error({ err: razorpayErr }, "Razorpay order creation failed");
-
         throw razorpayErr;
       }
 

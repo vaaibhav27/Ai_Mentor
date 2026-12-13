@@ -1,3 +1,4 @@
+import { captureLogs } from "./helpers/captureLogs.js";
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
@@ -36,18 +37,6 @@ const quietErrors = async (callback) => {
   console.error = () => {};
   try {
     return await callback();
-  } finally {
-    console.error = original;
-  }
-};
-
-const captureErrors = async (callback) => {
-  const original = console.error;
-  const logs = [];
-  console.error = (...args) => logs.push(args);
-  try {
-    const value = await callback();
-    return { value, logs };
   } finally {
     console.error = original;
   }
@@ -168,13 +157,19 @@ test("protect attaches an active user and calls next", async () => {
   assert.equal(result.body, undefined);
 });
 
-test("auth failures log only a sanitized classification", async () => {
+test("auth failures log only a sanitized classification", async (t) => {
   const token = "sensitive.token.value";
-  const { logs } = await captureErrors(() => invoke(protect, { authorization: `Bearer ${token}` }));
-
+  const logs = captureLogs(t.mock);
+  await invoke(protect, { authorization: "Bearer " + token });
   assert.equal(logs.length, 1);
-  assert.equal(logs[0].length, 1);
-  assert.deepEqual(JSON.parse(logs[0][0]), {
+  const [{ time, pid, hostname, ...record }] = logs;
+  assert.equal(typeof time, "number");
+  assert.equal(pid, process.pid);
+  assert.equal(typeof hostname, "string");
+  assert.deepEqual(record, {
+    level: 40,
+    name: "AUTH",
+    msg: "Auth failure",
     event: "auth_failure",
     scope: "protect",
     classification: "token_invalid",

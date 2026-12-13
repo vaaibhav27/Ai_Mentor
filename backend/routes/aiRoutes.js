@@ -1,3 +1,4 @@
+import buildLogger from "../utils/logger.js";
 import AIVideo from "../models/AIVideo.js";
 import express from "express";
 import { protect } from "../middleware/authMiddleware.js";
@@ -13,6 +14,7 @@ import dotenv from "dotenv";
 import { getAIServiceHeaders } from "../utils/aiService.js";
 dotenv.config();
 
+const log = buildLogger("AI");
 const router = express.Router();
 
 export const tryServeCompletedVideo = async (aiVideo, res) => {
@@ -63,8 +65,8 @@ export const tryServeCompletedVideo = async (aiVideo, res) => {
           });
           return true;
         }
-      } catch {
-        console.warn("Cached video verification failed");
+      } catch (err) {
+        log.warn({ err }, "Cached video verification failed");
       }
     }
   }
@@ -147,8 +149,8 @@ export const serveCachedVideo = async (req, res, next) => {
 
     // Cache miss or another learner's private in-flight job: pass to rate limiter and generation handler
     return next();
-  } catch {
-    console.error("AI GENERATE CACHE ERROR");
+  } catch (err) {
+    log.error({ err }, "AI video cache lookup failed");
     return res.status(500).json({ message: "Failed to check AI video cache" });
   }
 };
@@ -319,7 +321,7 @@ router.post(
           },
         );
 
-        console.log(`Job added to queue: ${job.id}, DB ID: ${aiVideo.id}`);
+        log.info({ jobId: job.id, videoId: aiVideo.id }, "Video job queued");
 
         return res.json({
           jobId: aiVideo.id,
@@ -336,8 +338,8 @@ router.post(
 
         throw queueError;
       }
-    } catch {
-      console.error("AI GENERATE ERROR: Video generation request failed");
+    } catch (err) {
+      log.error({ err }, "Video generation request failed");
       return res.status(500).json({ message: "Failed to generate AI video" });
     }
   },
@@ -370,7 +372,7 @@ router.get("/transcript/:filename", protect, async (req, res) => {
 
     if (cachedVideo.transcript) {
       if (process.env.NODE_ENV !== "test") {
-        console.log("[AI] Serving cached transcript for:", filename);
+        log.debug("Serving cached transcript");
       }
       return res.json({ content: cachedVideo.transcript });
     }
@@ -391,13 +393,13 @@ router.get("/transcript/:filename", protect, async (req, res) => {
     cachedVideo.transcript = data.content;
     await cachedVideo.save();
     if (process.env.NODE_ENV !== "test") {
-      console.log("[AI] Transcript cached for:", filename);
+      log.debug("Transcript cached");
     }
 
     res.json(data);
   } catch (error) {
     if (process.env.NODE_ENV !== "test") {
-      console.error("[AI] Transcript Proxy Error:", error.message);
+      log.error({ err: error }, "[AI] Transcript Proxy Error");
     }
     return res.status(500).json({
       success: false,
@@ -492,7 +494,7 @@ router.get("/status/:jobId", protect, async (req, res) => {
       const completedVideoUrl = data.cloudinary_url || data.local_video_url;
 
       if (!completedVideoUrl) {
-        console.error("AI service reported ready without video output");
+        log.error("AI service reported ready without video output");
         return res.status(502).json({
           status: "error",
           error: "AI service reported ready without video output",
@@ -512,13 +514,13 @@ router.get("/status/:jobId", protect, async (req, res) => {
         );
 
         if (affectedRows === 0) {
-          console.warn("Zero rows updated for ready AIVideo id");
+          log.warn("Zero rows updated for ready AIVideo id");
           return res.status(403).json({
             error: "Failed to update status: unauthorized or record not found",
           });
         }
-      } catch {
-        console.error("Failed to update AIVideo ready result");
+      } catch (err) {
+        log.error({ err }, "Failed to update AIVideo ready result");
         return res.status(500).json({ status: "error", error: "Database update failed" });
       }
     } else if (data.status === "failed") {
@@ -529,13 +531,13 @@ router.get("/status/:jobId", protect, async (req, res) => {
         );
 
         if (affectedRows === 0) {
-          console.warn("Zero rows updated for failed AIVideo id");
+          log.warn("Zero rows updated for failed AIVideo id");
           return res.status(403).json({
             error: "Failed to update status: unauthorized or record not found",
           });
         }
-      } catch {
-        console.error("Failed to update AIVideo with failure status");
+      } catch (err) {
+        log.error({ err }, "Failed to update AIVideo with failure status");
         return res.status(500).json({ status: "error", error: "Database update failed" });
       }
     }
@@ -545,8 +547,8 @@ router.get("/status/:jobId", protect, async (req, res) => {
       data.transcript_name || data.text_file || videoJob.transcriptName || null;
 
     res.json(data);
-  } catch {
-    console.error("Status proxy error");
+  } catch (err) {
+    log.error({ err }, "Status proxy error");
     res.status(500).json({ status: "error" });
   }
 });
@@ -627,7 +629,7 @@ router.get("/video/:courseId/:filename", protect, async (req, res) => {
     const { Readable } = await import("node:stream");
     Readable.fromWeb(response.body).pipe(res);
   } catch (error) {
-    console.error("❌ Proxy Error:", error.message);
+    log.error({ err: error }, "Video proxy error");
     res.status(500).json({
       error: "Failed to load video via proxy",
     });
@@ -663,7 +665,7 @@ router.post("/chunk-text", protect, validate(chunkTextSchema), async (req, res) 
 
     return res.json(await response.json());
   } catch (error) {
-    console.error("AI text chunking error:", error.message);
+    log.error({ err: error }, "AI text chunking error");
 
     return res.status(502).json({
       message: "Unable to chunk this document right now",
@@ -685,7 +687,7 @@ router.post("/explain-code", protect, validate(explainCodeSchema), async (req, r
 
     if (!response.ok) {
       const errorText = await response.text();
-      console.error("AI code explanation service returned an error.");
+      log.error("AI code explanation service returned an error.");
 
       return res.status(502).json({
         message: "AI code explanation service failed",
@@ -695,7 +697,7 @@ router.post("/explain-code", protect, validate(explainCodeSchema), async (req, r
     const data = await response.json();
     return res.json(data);
   } catch (error) {
-    console.error("AI code explanation request failed.");
+    log.error({ err: error }, "AI code explanation request failed.");
 
     return res.status(500).json({
       message: "Unable to explain or debug code right now",
@@ -714,7 +716,7 @@ router.get("/voices", protect, async (req, res) => {
     const data = await response.json();
     res.json(data);
   } catch (error) {
-    console.error("Voices proxy request failed.");
+    log.error({ err: error }, "Voices proxy request failed.");
     res.status(500).json({ error: "Failed to fetch voices" });
   }
 });

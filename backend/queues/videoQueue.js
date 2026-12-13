@@ -1,9 +1,11 @@
+import buildLogger, { requestIds } from "../utils/logger.js";
 import { Queue, Worker } from "bullmq";
 import dotenv from "dotenv";
 import AIVideo from "../models/AIVideo.js";
 import { getAIServiceHeaders } from "../utils/aiService.js";
 
 dotenv.config();
+const log = buildLogger("VIDEO_QUEUE");
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL;
 const connection = {
@@ -49,8 +51,11 @@ const ensureVideoWorker = () => {
   if (videoWorker) return videoWorker;
 
   videoWorker = new Worker("video", processVideoJob, { connection });
+  videoWorker.on("completed", (job) => {
+    log.info({ jobId: job.id }, "Video job completed");
+  });
   videoWorker.on("failed", async (job, err) => {
-    console.error(`❌ Job ${job?.id ?? "unknown"} failed: AI service request failed`);
+    log.error({ jobId: job?.id, err }, "Video job failed");
     if (job?.data?.aiVideoId) {
       try {
         await AIVideo.update(
@@ -58,7 +63,7 @@ const ensureVideoWorker = () => {
           { where: { id: job.data.aiVideoId } },
         );
       } catch (dbErr) {
-        console.error("Failed to update AIVideo status to failed:", dbErr);
+        log.error({ jobId: job.id, err: dbErr }, "Failed to update video status");
       }
     }
   });
@@ -83,7 +88,8 @@ export const getVideoQueue = () => {
       removeOnFail: true,
     },
   });
-  ensureVideoWorker();
+  // A long-lived worker must not inherit the ID of the first request that starts it.
+  requestIds.exit(ensureVideoWorker);
   return videoQueue;
 };
 
