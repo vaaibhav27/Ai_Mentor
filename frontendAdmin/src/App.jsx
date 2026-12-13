@@ -35,26 +35,25 @@ function App() {
   const location = useLocation();
   const [sessionExpired, setSessionExpired] = useState(false);
   const token = localStorage.getItem("token");
- useEffect(() => {
-  const handleSessionExpired = () => {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    setSessionExpired(true);
-  };
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      setSessionExpired(true);
+    };
 
-  window.addEventListener("admin-session-expired", handleSessionExpired);
+    window.addEventListener("admin-session-expired", handleSessionExpired);
 
-  return () => {
-    window.removeEventListener("admin-session-expired", handleSessionExpired);
-  };
-}, []);
-
+    return () => {
+      window.removeEventListener("admin-session-expired", handleSessionExpired);
+    };
+  }, []);
 
   let isAuthenticated = false;
   let isAccessDenied = false;
 
   try {
-   if (token) {
+    if (token) {
       const decoded = jwtDecode(token);
       const now = Date.now() / 1000;
 
@@ -62,15 +61,10 @@ function App() {
 
       isAuthenticated = Boolean(notExpired);
 
-    // Deny access only when the token explicitly identifies
-    // a role that is not allowed in the admin panel.
-      if (
-        notExpired &&
-        decoded.role &&
-        decoded.role !== "admin" &&
-        decoded.role !== "superadmin"
-      ) {
-         isAccessDenied = true;
+      // Deny access only when the token explicitly identifies
+      // a role that is not allowed in the admin panel.
+      if (notExpired && decoded.role && decoded.role !== "admin" && decoded.role !== "superadmin") {
+        isAccessDenied = true;
       }
     }
   } catch {
@@ -106,40 +100,38 @@ function App() {
     return <LoginPage />;
   }
   if (isAccessDenied) {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-canvas-alt">
-      <div className="text-center p-6">
-        <h1 className="text-2xl font-bold text-main">
-          Access Denied
-        </h1>
-        <p className="mt-2 text-secondary">
-          You do not have permission to access the admin panel.
-        </p>
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-canvas-alt">
+        <div className="text-center p-6">
+          <h1 className="text-2xl font-bold text-main">Access Denied</h1>
+          <p className="mt-2 text-secondary">
+            You do not have permission to access the admin panel.
+          </p>
+        </div>
       </div>
-    </div>
-  );
-}
+    );
+  }
 
   if (!isAuthenticated) {
-  localStorage.removeItem("token");
-  localStorage.removeItem("user");
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
 
-  const returnTo =
-    location.pathname !== "/login"
-      ? `${location.pathname}${location.search}${location.hash}`
-      : "/dashboard";
+    const returnTo =
+      location.pathname !== "/login"
+        ? `${location.pathname}${location.search}${location.hash}`
+        : "/dashboard";
 
-  return (
-    <Navigate
-      to="/login"
-      replace
-      state={{
-        from: returnTo,
-        sessionExpired: sessionExpired || Boolean(token),
-      }}
-    />
-  );
-}
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{
+          from: returnTo,
+          sessionExpired: sessionExpired || Boolean(token),
+        }}
+      />
+    );
+  }
 
   if (isNotFound) {
     return (

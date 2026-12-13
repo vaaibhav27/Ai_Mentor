@@ -181,14 +181,15 @@ For direct debugging only, the underlying entry point is `ai_service/backend/gra
 Use the running service's FastAPI documentation for the current request and response schemas.
 
 The authenticated user API also exposes `POST /api/ai/chunk-text`, which proxies document text to the AI service and returns chunk metadata for testing. This preview endpoint does not save documents or create embeddings.
+
 ### Generated Video and Transcript Streaming
 
 The FastAPI service provides two routes for accessing generated media files.
 
-| Method | Route | Description |
-|---|---|---|
-| GET | `/video-stream/{filename}` | Serves generated videos and locally available subtitle files. |
-| GET | `/transcript-stream/{filename}` | Serves generated transcript text files. |
+| Method | Route                           | Description                                                   |
+| ------ | ------------------------------- | ------------------------------------------------------------- |
+| GET    | `/video-stream/{filename}`      | Serves generated videos and locally available subtitle files. |
+| GET    | `/transcript-stream/{filename}` | Serves generated transcript text files.                       |
 
 #### Video Streaming
 

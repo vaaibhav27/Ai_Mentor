@@ -4,12 +4,12 @@ This document describes the assistant endpoint currently implemented and registe
 
 ## Current Status
 
-| Capability                                   | Status                                                        |
-|----------------------------------------------|---------------------------------------------------------------|
-| `POST /assistant/chat`                       | Implemented and registered                                    |
-| Dedicated RAG retrieval routes               | Not yet registered in `ai_service/backend/api/v1/router.py`   |
-| Structured citation fields                   | Not present in `AssistantResponse`                            |
-| Server-side course-scoped retrieval          | Not implemented                                               |
+| Capability                          | Status                                                      |
+| ----------------------------------- | ----------------------------------------------------------- |
+| `POST /assistant/chat`              | Implemented and registered                                  |
+| Dedicated RAG retrieval routes      | Not yet registered in `ai_service/backend/api/v1/router.py` |
+| Structured citation fields          | Not present in `AssistantResponse`                          |
+| Server-side course-scoped retrieval | Not implemented                                             |
 
 > **Note:** Course-specific grounding is currently supplied by the caller through the `context` field of `POST /assistant/chat`. This document will be extended when the RAG answer and citations implementation is merged.
 
@@ -26,7 +26,7 @@ Service-authenticated endpoint for generating AI Mentor responses grounded in th
 ### Request Schema (`AssistantRequest`)
 
 | Field     | Type                     | Constraints                          | Description                          |
-|-----------|--------------------------|--------------------------------------|--------------------------------------|
+| --------- | ------------------------ | ------------------------------------ | ------------------------------------ |
 | `message` | `string`                 | Required, 1..4000 chars              | Current user message.                |
 | `history` | `AssistantHistoryTurn[]` | Optional, default `[]`, max 20 items | Prior conversation turns.            |
 | `context` | `string`                 | Required, 1..10000 chars             | Caller-supplied user/course context. |
@@ -38,11 +38,11 @@ Each `AssistantHistoryTurn` contains:
 
 ### Response Schema (`AssistantResponse`)
 
-| Field   | Type             | Description                                                                                                                                  |
-|---------|------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
-| `reply` | `string`         | Assistant reply text (non-empty).                                                                                                            |
-| `route` | `string \| null` | Optional navigation route extracted from `ROUTE:/page-name`.                                                                                 |
-| `error` | `string \| null` | Error classification key when a fallback response is returned: `config`, `rate_limited`, `unavailable`, `timeout`, `network`, or `generic`.  |
+| Field   | Type             | Description                                                                                                                                 |
+| ------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reply` | `string`         | Assistant reply text (non-empty).                                                                                                           |
+| `route` | `string \| null` | Optional navigation route extracted from `ROUTE:/page-name`.                                                                                |
+| `error` | `string \| null` | Error classification key when a fallback response is returned: `config`, `rate_limited`, `unavailable`, `timeout`, `network`, or `generic`. |
 
 There are no citation or source fields in the response.
 
@@ -54,12 +54,12 @@ The endpoint does not retrieve course content itself. It grounds the reply only 
 
 ### Request-Size and Rate Limits
 
-| Limit                          | Value        |
-|--------------------------------|--------------|
-| `message`                      | 4000 chars   |
-| `context`                      | 10000 chars  |
-| `history` items                | 20           |
-| `history[].text`               | 2000 chars   |
+| Limit            | Value       |
+| ---------------- | ----------- |
+| `message`        | 4000 chars  |
+| `context`        | 10000 chars |
+| `history` items  | 20          |
+| `history[].text` | 2000 chars  |
 
 When a rate limit is hit while generating a response, the endpoint returns a fallback response with `error: "rate_limited"` (see the example below).
 
