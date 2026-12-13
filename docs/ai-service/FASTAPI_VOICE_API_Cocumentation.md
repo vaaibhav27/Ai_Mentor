@@ -10,13 +10,13 @@ The endpoint supports optional filtering by language and gender. Voice informati
 
 ### Endpoint Details
 
-| Property | Value |
-|---|---|
-| HTTP Method | GET |
-| Endpoint | `/voices` |
-| Authentication | OAuth2 Bearer token |
-| Response Format | JSON |
-| Purpose | Retrieve available voices |
+| Property        | Value                     |
+| --------------- | ------------------------- |
+| HTTP Method     | GET                       |
+| Endpoint        | `/voices`                 |
+| Authentication  | OAuth2 Bearer token       |
+| Response Format | JSON                      |
+| Purpose         | Retrieve available voices |
 
 The endpoint is registered through the API v1 router and mounted directly in the FastAPI application without an additional URL prefix.
 
@@ -24,10 +24,10 @@ The endpoint is registered through the API v1 router and mounted directly in the
 
 The endpoint accepts two optional query parameters.
 
-| Parameter | Data Type | Required | Minimum Length | Maximum Length |
-|---|---|---|---:|---:|
-| `language` | String | No | 1 | 50 |
-| `gender` | String | No | 1 | 20 |
+| Parameter  | Data Type | Required | Minimum Length | Maximum Length |
+| ---------- | --------- | -------- | -------------: | -------------: |
+| `language` | String    | No       |              1 |             50 |
+| `gender`   | String    | No       |              1 |             20 |
 
 Both parameters can be used independently or together.
 
@@ -63,14 +63,14 @@ The endpoint returns a JSON object containing a `voices` array.
 
 Each voice object contains the following fields:
 
-| Field | Data Type | Description |
-|---|---|---|
-| `voice_id` | String | Unique identifier of the voice |
-| `name` | String | Display name of the voice |
-| `gender` | String | Voice gender |
-| `language` | String | Language supported by the voice |
-| `accent` | String | Regional accent |
-| `description` | String | Description of the voice |
+| Field         | Data Type | Description                     |
+| ------------- | --------- | ------------------------------- |
+| `voice_id`    | String    | Unique identifier of the voice  |
+| `name`        | String    | Display name of the voice       |
+| `gender`      | String    | Voice gender                    |
+| `language`    | String    | Language supported by the voice |
+| `accent`      | String    | Regional accent                 |
+| `description` | String    | Description of the voice        |
 
 ### Example Response
 
@@ -107,18 +107,18 @@ An empty result is not treated as an error.
 
 The backend currently defines ten voices in `VOICE_REGISTRY`.
 
-| Voice ID | Name | Gender | Language | Accent |
-|---|---|---|---|---|
-| `en-US-GuyNeural` | Guy | Male | English | US |
-| `en-US-AriaNeural` | Aria | Female | English | US |
-| `en-GB-RyanNeural` | Ryan | Male | English | UK |
-| `en-GB-SoniaNeural` | Sonia | Female | English | UK |
-| `en-IN-PrabhatNeural` | Prabhat | Male | English | India |
-| `en-IN-NeerjaNeural` | Neerja | Female | English | India |
-| `es-ES-AlvaroNeural` | Alvaro | Male | Spanish | Spain |
-| `es-ES-ElviraNeural` | Elvira | Female | Spanish | Spain |
-| `fr-FR-HenriNeural` | Henri | Male | French | France |
-| `fr-FR-DeniseNeural` | Denise | Female | French | France |
+| Voice ID              | Name    | Gender | Language | Accent |
+| --------------------- | ------- | ------ | -------- | ------ |
+| `en-US-GuyNeural`     | Guy     | Male   | English  | US     |
+| `en-US-AriaNeural`    | Aria    | Female | English  | US     |
+| `en-GB-RyanNeural`    | Ryan    | Male   | English  | UK     |
+| `en-GB-SoniaNeural`   | Sonia   | Female | English  | UK     |
+| `en-IN-PrabhatNeural` | Prabhat | Male   | English  | India  |
+| `en-IN-NeerjaNeural`  | Neerja  | Female | English  | India  |
+| `es-ES-AlvaroNeural`  | Alvaro  | Male   | Spanish  | Spain  |
+| `es-ES-ElviraNeural`  | Elvira  | Female | Spanish  | Spain  |
+| `fr-FR-HenriNeural`   | Henri   | Male   | French   | France |
+| `fr-FR-DeniseNeural`  | Denise  | Female | French   | France |
 
 The registry is defined locally in `backend/voices.py`.
 
@@ -266,10 +266,10 @@ The middleware validates the token using the configured OAuth issuer, audience, 
 
 ### Authentication Error Responses
 
-| HTTP Status | Description |
-|---|---|
-| `401 Unauthorized` | Missing, invalid, or expired access token |
-| `403 Forbidden` | Token does not contain the required scope |
+| HTTP Status               | Description                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| `401 Unauthorized`        | Missing, invalid, or expired access token                                             |
+| `403 Forbidden`           | Token does not contain the required scope                                             |
 | `503 Service Unavailable` | OAuth2 authentication is not configured or the authentication provider is unavailable |
 
 These responses are generated by the application authentication middleware, not by the voice-list function itself.
@@ -278,10 +278,10 @@ These responses are generated by the application authentication middleware, not 
 
 The endpoint validates the query parameter lengths.
 
-| Parameter | Invalid Condition |
-|---|---|
+| Parameter  | Invalid Condition                      |
+| ---------- | -------------------------------------- |
 | `language` | Empty value or more than 50 characters |
-| `gender` | Empty value or more than 20 characters |
+| `gender`   | Empty value or more than 20 characters |
 
 Invalid query parameters are rejected by FastAPI request validation.
 
@@ -306,14 +306,14 @@ Therefore:
 
 The following files implement the documented behavior:
 
-| File | Responsibility |
-|---|---|
-| `ai_service/backend/api/v1/endpoints/voices.py` | Defines the GET `/voices` endpoint and query parameters |
-| `ai_service/backend/voices.py` | Contains the voice registry, filtering logic, and default voice fallback |
-| `ai_service/backend/api/v1/router.py` | Registers the voice endpoint router |
-| `ai_service/backend/main.py` | Creates the FastAPI application and mounts the API router |
-| `ai_service/backend/oauth_auth.py` | Implements OAuth2 authentication middleware |
-| `ai_service/tests/test_voices.py` | Tests registry metadata, filtering, fallback, and endpoint behavior |
+| File                                            | Responsibility                                                           |
+| ----------------------------------------------- | ------------------------------------------------------------------------ |
+| `ai_service/backend/api/v1/endpoints/voices.py` | Defines the GET `/voices` endpoint and query parameters                  |
+| `ai_service/backend/voices.py`                  | Contains the voice registry, filtering logic, and default voice fallback |
+| `ai_service/backend/api/v1/router.py`           | Registers the voice endpoint router                                      |
+| `ai_service/backend/main.py`                    | Creates the FastAPI application and mounts the API router                |
+| `ai_service/backend/oauth_auth.py`              | Implements OAuth2 authentication middleware                              |
+| `ai_service/tests/test_voices.py`               | Tests registry metadata, filtering, fallback, and endpoint behavior      |
 
 ## 11. Verification
 

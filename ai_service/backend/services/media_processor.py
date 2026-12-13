@@ -61,15 +61,38 @@ async def generate_tts(
     voice_id: str = "en-US-GuyNeural",
     rate: str = "+0%",
     pitch: str = "+0Hz",
-) -> None:
-    """Generate audio narration using edge_tts."""
+) -> list[dict] | None:
+    """Generate narration and capture Edge TTS word-boundary metadata."""
     communicate = edge_tts.Communicate(
         text=text,
         voice=voice_id,
         rate=rate,
         pitch=pitch,
+        boundary="WordBoundary",
     )
-    await communicate.save(output_file)
+
+    metadata_file = output_file + ".word-boundaries.jsonl"
+
+    if os.path.exists(metadata_file):
+        os.remove(metadata_file)
+
+    try:
+        await communicate.save(output_file, metadata_fname=metadata_file)
+        try:
+            with open(metadata_file, "r", encoding="utf-8") as file:
+                events = [json.loads(line) for line in file if line.strip()]
+            if all(isinstance(event, dict) for event in events):
+                return events or None
+        except (OSError, ValueError):
+            logger.warning("Speech metadata unavailable, using fallback subtitles.")
+        return None
+    finally:
+        try:
+            os.remove(metadata_file)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.warning("Could not clean up speech metadata.")
 
 
 def get_celebrity_video(celebrity_name: str, base_dir: str | None = None) -> str:

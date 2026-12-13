@@ -16,27 +16,29 @@ Service-authenticated endpoint for generating AI Mentor responses grounded in th
 
 ### Request Schema (`AssistantRequest`)
 
-| Field | Type | Constraints | Description |
-|---|---|---|---|
-| `message` | `string` | Required, `1..4000` chars | Current user message. |
-| `history` | `AssistantHistoryTurn[]` | Optional, default `[]`, max `20` items | Prior conversation turns. |
-| `context` | `string` | Required, max `10000` chars | Caller-supplied user/course context. |
+| Field     | Type                     | Constraints                            | Description                          |
+| --------- | ------------------------ | -------------------------------------- | ------------------------------------ |
+| `message` | `string`                 | Required, `1..4000` chars              | Current user message.                |
+| `history` | `AssistantHistoryTurn[]` | Optional, default `[]`, max `20` items | Prior conversation turns.            |
+| `context` | `string`                 | Required, max `10000` chars            | Caller-supplied user/course context. |
 
 Each `AssistantHistoryTurn` object contains:
+
 - `role`: `"user"` or `"model"` (`^(user|model)$`)
 - `text`: `string` (`1..2000` chars)
 
 ### Response Schema (`AssistantResponse`)
 
-| Field | Type | Description |
-|---|---|---|
-| `reply` | `string` | Assistant reply text (non-empty). |
-| `route` | `string \| null` | Optional navigation route extracted from `ROUTE:/page-name`. |
+| Field   | Type             | Description                                                                                                                               |
+| ------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `reply` | `string`         | Assistant reply text (non-empty).                                                                                                         |
+| `route` | `string \| null` | Optional navigation route extracted from `ROUTE:/page-name`.                                                                              |
 | `error` | `string \| null` | Error classification key when a fallback response is returned (`config`, `rate_limited`, `unavailable`, `timeout`, `network`, `generic`). |
 
 ### Examples
 
 #### Success Example
+
 ```json
 // Request
 {
@@ -57,6 +59,7 @@ Each `AssistantHistoryTurn` object contains:
 ```
 
 #### Empty History / No Route Example
+
 ```json
 // Request
 {
@@ -74,6 +77,7 @@ Each `AssistantHistoryTurn` object contains:
 ```
 
 #### Fallback / Rate-Limited Error Example
+
 ```json
 // Response (200 OK with fallback message and error key)
 {
