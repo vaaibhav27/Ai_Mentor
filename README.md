@@ -243,7 +243,7 @@ Use this day-one sequence when setting up your local environment for the first t
 
 Verify these tools before cloning or running setup:
 
-- **Node.js 18+** (`node -v`, CI uses Node.js 20) and **npm** (`npm -v`)
+- **Node.js 22.13+** (`node -v`, CI uses Node.js 22) and **npm** (`npm -v`)
 - **Python 3.10+** (`python --version`, CI uses Python 3.11)
 - **PostgreSQL 14+** (`psql --version`) or a [Neon](https://neon.tech) account
 - **Redis / Memurai** listening on port `6379` (required for queued AI video jobs)
@@ -336,6 +336,20 @@ Before opening a pull request:
 6. Confirm no environment files, credentials, generated media, uploads, or build output are staged.
 
 Prettier is pinned in the root package and uses the repository configuration in `.prettierrc.json`. Dependencies, builds, coverage, runtime uploads, environment files, caches, and generated media are excluded through `.prettierignore`.
+
+### Learner journey API test
+
+Run the isolated learner journey test from the repository root:
+
+```bash
+node --test backend/tests/learnerJourney.e2e.test.js
+```
+
+This is an API-level test that sends HTTP requests to an isolated Express server, not browser UI automation. Learner and course data are mocked. No persistent test data or real database transaction is required. Teardown restores mocked model methods and closes the temporary server.
+
+The backend npm test command also discovers and runs this test as part of the full backend test suite.
+
+Quiz submission is not covered because the current backend does not expose a quiz submission endpoint.
 
 ## Continuous integration
 

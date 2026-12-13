@@ -1,4 +1,6 @@
+import buildLogger from "../utils/logger.js";
 import express from "express";
+import { getAIServiceHeaders } from "../utils/aiService.js";
 import FlashcardDeck from "../models/FlashcardDeck.js";
 import Lesson from "../models/Lesson.js";
 import Module from "../models/Module.js";
@@ -6,6 +8,7 @@ import { protect } from "../middleware/authMiddleware.js";
 import validate from "../middleware/validate.js";
 import { generateFlashcardsSchema, updateFlashcardMasterySchema } from "../schemas/aiSchema.js";
 
+const log = buildLogger("FLASHCARD");
 const router = express.Router();
 
 async function getCourseLessonAccess(req, res, courseId, lessonId) {
@@ -58,7 +61,7 @@ router.get("/:courseId/:lessonId", protect, async (req, res) => {
 
     return res.json({ deck });
   } catch (error) {
-    console.error("Flashcard deck fetch failed:", error.message);
+    log.error({ err: error }, "Flashcard deck fetch failed");
     return res.status(500).json({
       success: false,
       error: { code: "INTERNAL_SERVER_ERROR", message: "Internal Server Error", details: [] },
@@ -82,7 +85,7 @@ router.post("/", protect, validate(generateFlashcardsSchema), async (req, res) =
 
     const response = await fetch(`${process.env.AI_SERVICE_URL}/generate-flashcards`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...getAIServiceHeaders() },
       body: JSON.stringify({
         transcript: req.body.transcript,
         count: Number(req.body.count),
@@ -142,7 +145,7 @@ router.post("/", protect, validate(generateFlashcardsSchema), async (req, res) =
 
     return res.status(201).json({ deck });
   } catch (error) {
-    console.error("Flashcard generation failed:", error.message);
+    log.error({ err: error }, "Flashcard generation failed");
     return res.status(500).json({
       success: false,
       error: { code: "INTERNAL_SERVER_ERROR", message: "Internal Server Error", details: [] },
@@ -201,7 +204,7 @@ router.patch(
 
       return res.json({ deck });
     } catch (error) {
-      console.error("Flashcard mastery update failed:", error.message);
+      log.error({ err: error }, "Flashcard mastery update failed");
       return res.status(500).json({
         success: false,
         error: { code: "INTERNAL_SERVER_ERROR", message: "Internal Server Error", details: [] },

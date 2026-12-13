@@ -887,6 +887,21 @@ body,
 }
 
 /* SHARED OVERLAY MOTION */
+/* Native modality blocks interaction; the dashboard has its own scroll container. */
+body:has(> dialog[data-learner-modal][open]) .app-route-scroll {
+  overflow: hidden;
+}
+
+dialog[data-learner-modal]::backdrop {
+  background: transparent;
+}
+
+dialog[data-learner-modal] > div {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  align-items: safe center;
+}
+
 .ui-overlay-motion {
   animation: ui-overlay-in 180ms ease-out both;
 }
@@ -1186,4 +1201,27 @@ body,
   .ai-lesson-banner__robot {
     display: none;
   }
+}
+
+/* Accessibility Preferences */
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+html[data-text-scale="large"] {
+  font-size: 18px;
+}
+
+html[data-text-scale="extra-large"] {
+  font-size: 20px;
+}
+
+html[data-high-contrast="true"] {
+  filter: contrast(1.5);
 }

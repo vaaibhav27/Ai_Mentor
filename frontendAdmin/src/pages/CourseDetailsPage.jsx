@@ -1,153 +1,255 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { ArrowLeft, BookOpen, Clock, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowLeft, ChevronRight, RefreshCw } from "lucide-react";
+import CourseStatusDropdown from "../components/CourseStatusDropdown";
+import { useToast } from "../context/ToastContext";
 import { callApi } from "../utils/api";
 
 export default function CourseDetailsPage({ courseId }) {
-  const navigate = useNavigate();
-
+  const { showToast } = useToast();
   const [course, setCourse] = useState(null);
-  const [modules, setModules] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notFound, setNotFound] = useState(false);
 
-  useEffect(() => {
-    if (!courseId) {
-      setError("Course ID is missing.");
-      setLoading(false);
-      return;
-    }
+  const fetchCourse = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    setNotFound(false);
 
-    let active = true;
+    try {
+      const data = await callApi("/admin/courses");
+      const list = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+      const found = list.find((c) => String(c.id) === String(courseId));
 
-    const fetchCourseDetails = async () => {
-      try {
-        setLoading(true);
-        setError("");
-
-        const response = await callApi(`/admin/courses/${courseId}/learning`);
-
-        if (!active) return;
-
-        setCourse(response.course || null);
-        setModules(Array.isArray(response.modules) ? response.modules : []);
-      } catch (err) {
-        if (active) {
-          setError(err.message || "Failed to load course details.");
-        }
-      } finally {
-        if (active) setLoading(false);
+      if (!found) {
+        setCourse(null);
+        setNotFound(true);
+      } else {
+        setCourse(found);
       }
-    };
-
-    fetchCourseDetails();
-
-    return () => {
-      active = false;
-    };
+    } catch (err) {
+      setError(err?.message || "Failed to load course details.");
+    } finally {
+      setLoading(false);
+    }
   }, [courseId]);
 
+  useEffect(() => {
+    fetchCourse();
+  }, [fetchCourse]);
+
+  const handleStatusChange = async (id, newStatus) => {
+    if (!course) return;
+    const previous = course;
+    setCourse({ ...course, status: newStatus, deletedAt: null });
+
+    try {
+      await callApi(`/admin/courses/${id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: newStatus }),
+      });
+      showToast(`Course status updated to ${newStatus}`, "success");
+    } catch (err) {
+      setCourse(previous);
+      showToast("Failed to update status: " + (err?.message || "Unknown error"), "error");
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6 animate-pulse">
+        <div className="h-4 w-48 rounded bg-slate-200 dark:bg-slate-700" />
+        <div className="h-8 w-2/3 rounded bg-slate-200 dark:bg-slate-700" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="space-y-2">
+              <div className="h-3 w-20 rounded bg-slate-200 dark:bg-slate-700" />
+              <div className="h-5 w-36 rounded bg-slate-200 dark:bg-slate-700" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-4 sm:p-6 max-w-2xl mx-auto">
+        <div className="p-6 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 text-center space-y-4">
+          <h2 className="text-lg font-semibold text-red-700 dark:text-red-400">
+            Could not load course
+          </h2>
+          <p className="text-sm text-red-600 dark:text-red-300">{error}</p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={fetchCourse}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Try again
+            </button>
+            <Link
+              to="/courses"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Back to courses
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (notFound || !course) {
+    return (
+      <div className="p-4 sm:p-6 max-w-2xl mx-auto">
+        <div className="p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center space-y-4">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            Course not found
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            We couldn&apos;t find a course with ID <span className="font-mono">{courseId}</span>.
+          </p>
+          <Link
+            to="/courses"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to courses
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const statusText = course.status || "Published";
+  const priceDisplay =
+    course.priceValue != null && course.priceValue !== ""
+      ? Number(course.priceValue) === 0
+        ? "Free"
+        : `${course.priceValue} ${course.currency || "INR"}`
+      : "Free";
+  const addedOn = course.createdAt ? new Date(course.createdAt).toLocaleDateString() : "—";
+  const imageUrl = course.image || course.thumbnail || course.thumbnailUrl;
+  const enrollmentCount = course.enrollmentCount ?? course.enrollmentsCount;
+
   return (
-    <div className="p-4 md:p-8 space-y-6">
-      <button
-        type="button"
-        onClick={() => navigate("/courses")}
-        className="flex items-center gap-2 text-sm font-semibold text-teal-600 hover:text-teal-700"
+    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+      {/* Breadcrumb */}
+      <nav
+        aria-label="Breadcrumb"
+        className="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400 flex-wrap"
       >
-        <ArrowLeft className="w-4 h-4" />
-        Back to Courses
-      </button>
+        <Link
+          to="/courses"
+          className="hover:underline text-slate-700 dark:text-slate-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 rounded"
+        >
+          Courses
+        </Link>
+        <ChevronRight className="w-4 h-4 shrink-0" />
+        <span className="text-slate-900 dark:text-slate-100 font-medium truncate">
+          {course.title}
+        </span>
+      </nav>
 
-      {loading ? (
-        <div className="flex items-center justify-center gap-3 py-20 text-muted">
-          <Loader2 className="w-6 h-6 animate-spin" />
-          Loading course details...
-        </div>
-      ) : error ? (
-        <div className="rounded-2xl border border-red-500/30 bg-red-500/5 p-6 text-red-600">
-          {error}
-        </div>
-      ) : (
-        <>
-          <div className="rounded-2xl border border-border bg-card p-6">
-            <p className="text-xs font-bold uppercase tracking-widest text-teal-600">
-              Course Details
-            </p>
-
-            <h1 className="mt-2 text-2xl font-bold text-main">
-              {course?.title || "Untitled Course"}
-            </h1>
-
-            <p className="mt-2 text-sm text-muted">
-              Category: {course?.category || "Not specified"}
-            </p>
-
-            <p className="mt-1 text-xs text-muted">Course ID: {course?.id || courseId}</p>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div className="space-y-2">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100 break-words">
+            {course.title}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
+              {statusText}
+            </span>
+            {course.category && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                {course.category}
+              </span>
+            )}
           </div>
+        </div>
 
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-main">Modules and Lessons</h2>
-            <span className="text-sm text-muted">{modules.length} modules</span>
+        <div className="flex items-center gap-3 shrink-0">
+          <CourseStatusDropdown
+            courseId={course.id}
+            currentStatus={statusText}
+            onStatusChange={handleStatusChange}
+          />
+        </div>
+      </div>
+
+      {/* Optional image */}
+      {imageUrl && (
+        <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900">
+          <img src={imageUrl} alt={course.title} className="w-full max-h-72 object-cover" />
+        </div>
+      )}
+
+      {/* Info Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+        <div>
+          <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Course ID
+          </dt>
+          <dd className="mt-1 text-sm font-mono text-slate-900 dark:text-slate-100 break-all">
+            {course.id}
+          </dd>
+        </div>
+
+        <div>
+          <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Category
+          </dt>
+          <dd className="mt-1 text-sm text-slate-900 dark:text-slate-100">
+            {course.category || "—"}
+          </dd>
+        </div>
+
+        <div>
+          <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Price
+          </dt>
+          <dd className="mt-1 text-sm text-slate-900 dark:text-slate-100">{priceDisplay}</dd>
+        </div>
+
+        <div>
+          <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Added On
+          </dt>
+          <dd className="mt-1 text-sm text-slate-900 dark:text-slate-100">{addedOn}</dd>
+        </div>
+
+        <div>
+          <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Status
+          </dt>
+          <dd className="mt-1 text-sm text-slate-900 dark:text-slate-100">{statusText}</dd>
+        </div>
+
+        {enrollmentCount !== undefined && enrollmentCount !== null && (
+          <div>
+            <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              Enrollments
+            </dt>
+            <dd className="mt-1 text-sm text-slate-900 dark:text-slate-100">{enrollmentCount}</dd>
           </div>
+        )}
+      </div>
 
-          {modules.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-border bg-card p-10 text-center">
-              <BookOpen className="mx-auto mb-3 h-10 w-10 text-muted" />
-              <p className="font-semibold text-main">No course content available</p>
-              <p className="mt-1 text-sm text-muted">This course does not have any modules yet.</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {modules.map((module, index) => (
-                <div
-                  key={module.id || index}
-                  className="overflow-hidden rounded-2xl border border-border bg-card"
-                >
-                  <div className="border-b border-border bg-canvas-alt p-5">
-                    <h3 className="font-bold text-main">
-                      Module {index + 1}: {module.title}
-                    </h3>
-                    <p className="mt-1 text-xs text-muted">{module.lessons?.length || 0} lessons</p>
-                  </div>
-
-                  <div className="divide-y divide-border">
-                    {module.lessons?.length > 0 ? (
-                      module.lessons.map((lesson, lessonIndex) => (
-                        <div
-                          key={lesson.id || lessonIndex}
-                          className="flex flex-wrap items-center justify-between gap-3 p-4"
-                        >
-                          <div className="flex items-center gap-3">
-                            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-500/10 text-xs font-bold text-teal-600">
-                              {lessonIndex + 1}
-                            </span>
-                            <span className="text-sm font-medium text-main">{lesson.title}</span>
-                          </div>
-
-                          <div className="flex items-center gap-3 text-xs text-muted">
-                            {lesson.duration && (
-                              <span className="flex items-center gap-1">
-                                <Clock className="h-3.5 w-3.5" />
-                                {lesson.duration}
-                              </span>
-                            )}
-                            {lesson.type && (
-                              <span className="rounded-md bg-canvas-alt px-2 py-1 uppercase">
-                                {lesson.type}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))
-                    ) : (
-                      <p className="p-4 text-sm italic text-muted">No lessons in this module.</p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
+      {/* Optional description */}
+      {course.description && (
+        <div className="p-5 sm:p-6 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-2">
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Description
+          </h2>
+          <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 whitespace-pre-line">
+            {course.description}
+          </p>
+        </div>
       )}
     </div>
   );
