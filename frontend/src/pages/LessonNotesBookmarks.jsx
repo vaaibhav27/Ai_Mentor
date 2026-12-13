@@ -35,7 +35,8 @@ export default function LessonNotesBookmarks({
   savedItems = [],
   onSaved,
   onOpenLesson,
-}) {x
+}) {
+  x;
   const [notes, setNotes] = useState(initialNotes || "");
   const [savedNotes, setSavedNotes] = useState(initialNotes || "");
   const [isBookmarked, setIsBookmarked] = useState(Boolean(initialBookmarked));
@@ -187,11 +188,7 @@ export default function LessonNotesBookmarks({
             ) : (
               <Bookmark className="h-4 w-4" aria-hidden="true" />
             )}
-            {savingBookmark
-              ? "Updating..."
-              : isBookmarked
-                ? "Bookmarked"
-                : "Bookmark lesson"}
+            {savingBookmark ? "Updating..." : isBookmarked ? "Bookmarked" : "Bookmark lesson"}
           </button>
         </div>
 
@@ -241,12 +238,18 @@ export default function LessonNotesBookmarks({
         </div>
 
         {error && (
-          <p className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300" role="alert">
+          <p
+            className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300"
+            role="alert"
+          >
             {error}
           </p>
         )}
         {success && (
-          <p className="mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-700 dark:bg-green-900/20 dark:text-green-300" role="status">
+          <p
+            className="mt-3 rounded-lg bg-green-50 p-3 text-sm text-green-700 dark:bg-green-900/20 dark:text-green-300"
+            role="status"
+          >
             {success}
           </p>
         )}
@@ -256,9 +259,7 @@ export default function LessonNotesBookmarks({
       <aside className="rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-main">Saved lessons</h2>
-          <p className="mt-1 text-sm text-muted">
-            Your bookmarked lessons and personal notes.
-          </p>
+          <p className="mt-1 text-sm text-muted">Your bookmarked lessons and personal notes.</p>
         </div>
 
         {normalizedSavedItems.length === 0 ? (
@@ -273,8 +274,7 @@ export default function LessonNotesBookmarks({
           <ul className="max-h-[440px] space-y-3 overflow-y-auto">
             {normalizedSavedItems.map((item) => {
               const key = `${item.courseId ?? "course"}-${item.lessonId ?? item.id}`;
-              const itemNotes =
-                typeof item.notes === "string" ? item.notes.trim() : "";
+              const itemNotes = typeof item.notes === "string" ? item.notes.trim() : "";
 
               return (
                 <li key={key} className="rounded-lg border border-border p-3">

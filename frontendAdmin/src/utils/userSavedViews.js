@@ -25,7 +25,9 @@ const MAX_SEARCH_LENGTH = 200;
 /**
  * Safely parse the signed-in admin object from localStorage and derive a stable scope key.
  */
-export function getCurrentAdminScope(storage = typeof window !== "undefined" ? window.localStorage : null) {
+export function getCurrentAdminScope(
+  storage = typeof window !== "undefined" ? window.localStorage : null,
+) {
   if (!storage) return "anonymous";
 
   try {
@@ -94,7 +96,11 @@ export function sanitizeUserFilters(rawFilters) {
   }
 
   let activeFilter = DEFAULT_USER_FILTERS.activeFilter;
-  if (rawFilters.activeFilter === undefined || rawFilters.activeFilter === null || rawFilters.activeFilter === "") {
+  if (
+    rawFilters.activeFilter === undefined ||
+    rawFilters.activeFilter === null ||
+    rawFilters.activeFilter === ""
+  ) {
     activeFilter = null;
   } else if (SUPPORTED_ACCOUNT_TYPES.has(rawFilters.activeFilter)) {
     activeFilter = rawFilters.activeFilter;
@@ -203,8 +209,10 @@ export function loadSavedViews(
         name,
         filters,
         hadInvalidFields,
-        createdAt: typeof entry.createdAt === "string" ? entry.createdAt : new Date(0).toISOString(),
-        updatedAt: typeof entry.updatedAt === "string" ? entry.updatedAt : new Date(0).toISOString(),
+        createdAt:
+          typeof entry.createdAt === "string" ? entry.createdAt : new Date(0).toISOString(),
+        updatedAt:
+          typeof entry.updatedAt === "string" ? entry.updatedAt : new Date(0).toISOString(),
       });
     }
 
