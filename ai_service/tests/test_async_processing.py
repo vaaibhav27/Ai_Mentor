@@ -162,7 +162,8 @@ def test_did_video_is_normalized_before_delivery():
     mock_gemini_resp = MagicMock()
     mock_gemini_resp.text = "A short generated lesson script for avatar normalization."
     mock_response = MagicMock()
-    mock_response.content = b"avatar-video"
+    mock_response.__enter__.return_value = mock_response
+    mock_response.iter_content.return_value = [b"avatar-video"]
     mock_response.raise_for_status.return_value = None
     mock_proc = AsyncMock()
     mock_proc.returncode = 0
@@ -171,6 +172,7 @@ def test_did_video_is_normalized_before_delivery():
     with patch.object(api.gemini_client.models, "generate_content", return_value=mock_gemini_resp), \
          patch("api.generate_tts", new_callable=AsyncMock), \
          patch("api.create_avatar_video", return_value="https://example.test/avatar.mp4") as mock_avatar, \
+         patch("os.replace") as replace_file, \
          patch("api.requests.get", return_value=mock_response), \
          patch("os.path.exists", return_value=True), \
          patch("os.remove"), \
@@ -181,6 +183,8 @@ def test_did_video_is_normalized_before_delivery():
         asyncio.run(process_lesson(req, base_filename))
 
     mock_avatar.assert_awaited_once()
+    mock_response.iter_content.assert_called_once_with(chunk_size=64 * 1024)
+    replace_file.assert_called_once()
     mock_exec.assert_called_once()
     args = mock_exec.call_args.args
     assert args[0] == "ffmpeg"

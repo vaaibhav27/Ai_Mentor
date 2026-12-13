@@ -157,3 +157,29 @@ def test_download_avatar_source_cleans_up_on_network_failure(tmp_path):
     # Verify neither final video nor temporary partial file is left behind
     assert not target.exists()
     assert not (tmp_path / "avatar.mp4.part").exists()
+
+
+def test_empty_download_preserves_existing_target(tmp_path):
+    target = tmp_path / "avatar.mp4"
+    target.write_bytes(b"previous")
+    client = MagicMock()
+    client.get.return_value = FakeStreamingResponse([b""])
+    with pytest.raises(ValueError, match="empty"):
+        download_avatar_source("https://example.test/video", str(target), requests_lib=client)
+    assert target.read_bytes() == b"previous"
+    assert not (tmp_path / "avatar.mp4.part").exists()
+
+
+def test_failed_replace_cleans_partial_and_preserves_target(tmp_path, monkeypatch):
+    def fail_replace(*args):
+        raise OSError("replace failed")
+
+    monkeypatch.setattr("os.replace", fail_replace)
+    target = tmp_path / "avatar.mp4"
+    target.write_bytes(b"previous")
+    client = MagicMock()
+    client.get.return_value = FakeStreamingResponse([b"new"])
+    with pytest.raises(OSError, match="replace failed"):
+        download_avatar_source("https://example.test/video", str(target), requests_lib=client)
+    assert target.read_bytes() == b"previous"
+    assert not (tmp_path / "avatar.mp4.part").exists()

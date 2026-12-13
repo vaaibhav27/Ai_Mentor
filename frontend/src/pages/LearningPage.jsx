@@ -20,6 +20,8 @@ import LessonActions from "../components/learning/LessonActions";
 import "../components/learning/learning-workspace.css";
 import { buildCuesFromText, hasTranscriptText } from "../service/transcript";
 import FlashcardStudy from "../components/learning/FlashcardStudy";
+import CompletedCourseFeedback from "../components/common/CompletedCourseFeedback";
+import { isEligibleForCompletedFeedback } from "../lib/courseFeedback";
 import LoadingSpinner from "../components/common/LoadingSpinner";
 import toast from "react-hot-toast";
 
@@ -540,6 +542,51 @@ export default function Learning() {
     };
   }, [videoRef]);
 
+  // Record study time: count only while the video is playing, send in batches.
+  const pendingStudyMsRef = useRef(0);
+
+  const flushStudyTime = useCallback((minSeconds) => {
+    if (pendingStudyMsRef.current / 1000 < minSeconds) return;
+    const hours = Math.round((pendingStudyMsRef.current / 3600000) * 10000) / 10000;
+    pendingStudyMsRef.current = 0;
+    if (!(hours > 0)) return;
+
+    const send = async () => {
+      try {
+        await fetch("/api/analytics/study-session", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${localStorage.getItem("token")}`,
+          },
+          body: JSON.stringify({ hours, date: new Date().toISOString() }),
+        });
+      } catch {
+        // Recording must never interrupt playback.
+      }
+    };
+    void send();
+  }, []);
+
+  useEffect(() => {
+    if (!isPlaying) return undefined;
+    let startedAt = Date.now();
+    const collect = () => {
+      const now = Date.now();
+      pendingStudyMsRef.current += now - startedAt;
+      startedAt = now;
+    };
+    const id = setInterval(() => {
+      collect();
+      flushStudyTime(300); // send once 5 minutes have built up
+    }, 30000);
+    return () => {
+      clearInterval(id);
+      collect();
+      flushStudyTime(60); // on pause / leaving, send if at least 1 minute is pending
+    };
+  }, [isPlaying, flushStudyTime]);
+
   // ─── Derived values (needed before functions) ───
   const { modules, currentLesson } = learningData || {};
   const allLessons = (modules || []).flatMap((module) => module.lessons || []);
@@ -779,6 +826,7 @@ export default function Learning() {
   // ── Keyboard shortcuts — AFTER all functions are defined ──
   useEffect(() => {
     function handleKeyDown(event) {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (
         event.target.isContentEditable ||
         event.target.closest?.("button, a, summary, input, textarea, select")
@@ -861,6 +909,55 @@ export default function Learning() {
     volume,
   ]);
 
+  // Preserve playback position and state across tab visibility changes
+  useEffect(() => {
+    const lessonId = learningData?.currentLesson?.id;
+    if (!lessonId) return undefined;
+    const storageKey = `ai_mentor_playback_${courseId}_${lessonId}`;
+
+    const handleVisibilityChange = () => {
+      const video = videoRef.current;
+      if (!video) return;
+      if (document.hidden) {
+        try {
+          sessionStorage.setItem(
+            storageKey,
+            JSON.stringify({
+              currentTime: video.currentTime || 0,
+              wasPlaying: !video.paused && !video.ended,
+            }),
+          );
+        } catch {
+          // Ignore storage quota or private browsing errors
+        }
+      } else {
+        try {
+          const raw = sessionStorage.getItem(storageKey);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (
+            typeof saved.currentTime === "number" &&
+            saved.currentTime > 0 &&
+            Math.abs(video.currentTime - saved.currentTime) > 0.5 &&
+            isFinite(video.duration) &&
+            saved.currentTime < video.duration
+          ) {
+            video.currentTime = saved.currentTime;
+            handleProgress();
+          }
+          if (saved.wasPlaying && video.paused && !isCelebrityModalOpen && !isFlashcardStudyOpen) {
+            setIsPlaying(true);
+          }
+        } catch {
+          // Ignore malformed session data
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [courseId, learningData?.currentLesson?.id, isCelebrityModalOpen, isFlashcardStudyOpen]);
+
   // One measured workspace width controls both layout and Transcript mode.
   useEffect(() => {
     if (!learningData || !workspaceRef.current) return undefined;
@@ -928,6 +1025,11 @@ export default function Learning() {
     allLessons.length,
   );
   const coursePercent = allLessons.length ? (completedCount / allLessons.length) * 100 : 0;
+  const isCourseCompleted = isEligibleForCompletedFeedback({
+    user,
+    courseId,
+    totalLessons: allLessons.length,
+  });
   return (
     <div className="lw-page">
       <div className="lw-inner" ref={workspaceRef}>
@@ -1008,6 +1110,13 @@ export default function Learning() {
               flashcardsDisabled={!generatedTextContent?.trim() || isAIVideoLoading}
               onFlashcards={() => setIsFlashcardStudyOpen(true)}
             />
+            {isCourseCompleted && (
+              <CompletedCourseFeedback
+                courseId={courseId}
+                courseTitle={learningData?.course?.title}
+                eligible={isCourseCompleted}
+              />
+            )}
             <details className="lw-shortcuts">
               <summary>{t("learning.workspace.shortcuts")}</summary>
               <div>

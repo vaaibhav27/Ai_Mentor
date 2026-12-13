@@ -64,6 +64,7 @@ async def test_gemini_metadata():
     with patch("api.gemini_client.models.generate_content", return_value=mock_gemini_response), \
          patch("api.generate_tts", new_callable=AsyncMock) as mock_tts, \
          patch("api.create_avatar_video") as mock_avatar, \
+         patch("os.replace") as replace_file, \
          patch("api.requests.get") as mock_get, \
          patch("api.asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=mock_process) as mock_exec, \
          patch("api.os.path.exists", return_value=True), \
@@ -79,7 +80,8 @@ async def test_gemini_metadata():
 
         # We need mock_get to return some bytes
         mock_response = MagicMock()
-        mock_response.content = b"fake video data"
+        mock_response.__enter__.return_value = mock_response
+        mock_response.iter_content.return_value = [b"fake video data"]
         mock_get.return_value = mock_response
         mock_avatar.return_value = "http://fake/video"
 
@@ -87,6 +89,8 @@ async def test_gemini_metadata():
         with patch("api.MP3", side_effect=Exception("No MP3")):
             await process_lesson(data, base_filename)
 
+    mock_response.iter_content.assert_called_once_with(chunk_size=64 * 1024)
+    replace_file.assert_called_once()
     mock_exec.assert_awaited_once()
     ffmpeg_args = mock_exec.call_args.args
     assert ffmpeg_args[0] == "ffmpeg"

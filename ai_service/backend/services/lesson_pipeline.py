@@ -17,8 +17,8 @@ from backend.services.job_tracker import (
     job_lock,
     job_status,
     mark_job_failed,
+    mark_job_ready,
     shutdown_failed_jobs,
-    remove_failed_generation_cache,
 )
 from backend.services import media_processor
 from backend.services.providers import manager as provider_manager
@@ -94,6 +94,9 @@ def download_avatar_source(
     if max_bytes is None:
         max_bytes = MAX_AVATAR_DOWNLOAD_BYTES
 
+    if max_bytes <= 0 or chunk_size <= 0:
+        raise ValueError("Avatar byte limit and chunk size must be positive")
+
     # Write chunks to a temporary .part file first to avoid corrupted files if interrupted
     temp_path = f"{target_path}.part"
     total_bytes = 0
@@ -117,22 +120,8 @@ def download_avatar_source(
                     )
 
             # Stream chunks (default 64 KB) to avoid large memory spikes
-            def _iter_chunks():
-                if hasattr(response, "iter_content"):
-                    raw_chunks = response.iter_content(chunk_size=chunk_size)
-                    yielded = False
-                    for c in raw_chunks:
-                        if isinstance(c, (bytes, bytearray)):
-                            yielded = True
-                            yield c
-                    # Fallback for unit tests mocking response.content without iter_content
-                    if not yielded and hasattr(response, "content") and isinstance(response.content, (bytes, bytearray)):
-                        yield response.content
-                elif hasattr(response, "content") and isinstance(response.content, (bytes, bytearray)):
-                    yield response.content
-
             with open(temp_path, "wb") as f:
-                for chunk in _iter_chunks():
+                for chunk in response.iter_content(chunk_size=chunk_size):
                     if not chunk:
                         continue
                     total_bytes += len(chunk)
@@ -143,14 +132,9 @@ def download_avatar_source(
                         )
                     f.write(chunk)
 
-        # Atomically rename to final path only once download is 100% complete
-        try:
-            if os_lib.path.exists(temp_path):
-                os_lib.replace(temp_path, target_path)
-        except OSError:
-            # Tolerates unit tests where open was mocked and no file was written to disk
-            pass
-
+        if not total_bytes:
+            raise ValueError("Avatar video is empty")
+        os_lib.replace(temp_path, target_path)
         return total_bytes
     except Exception:
         # Always clean up any leftover partial file on failure or abort
@@ -452,12 +436,6 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
                 error=short_error(cloud_err),
             )
 
-        job_status[base_filename].update(
-            {
-                "status": "ready",
-                "cloudinary_url": cloudinary_url,
-            }
-        )
 
         local_video_url = f"/video-stream/{base_filename}.mp4"
         local_vtt_url = f"/video-stream/{base_filename}.vtt" if vtt_path else None
@@ -505,26 +483,22 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
             )
 
         if base_filename not in shutdown_failed_jobs:
-            if base_filename in job_status:
-                job_status[base_filename]["status"] = "ready"
-                job_status[base_filename]["cloudinary_url"] = cloudinary_url
-                job_status[base_filename]["local_video_url"] = local_video_url
-                job_status[base_filename]["subtitle_url"] = subtitle_vtt_url
-                job_status[base_filename]["subtitle_vtt_url"] = subtitle_vtt_url
-                job_status[base_filename]["subtitle_srt_url"] = subtitle_srt_url
-
-                meta = job_status[base_filename].setdefault("meta", {})
-                timestamps = meta.setdefault("timestamps", {})
-                meta["provider"] = provider_used
-                meta["model"] = model_used
-                meta["duration_ms"] = duration_ms
-                meta["audio_seconds"] = audio_seconds
-                meta["word_count"] = len(script.split())
-                meta["renderer"] = renderer_used
-                meta["media"] = media_metadata
-                timestamps["completed_at"] = datetime.datetime.now(
-                    datetime.timezone.utc
-                ).isoformat()
+            mark_job_ready(
+                base_filename=base_filename,
+                cloudinary_url=cloudinary_url,
+                local_video_url=local_video_url,
+                subtitle_vtt_url=subtitle_vtt_url,
+                subtitle_srt_url=subtitle_srt_url,
+                meta_info={
+                    "provider": provider_used,
+                    "model": model_used,
+                    "duration_ms": duration_ms,
+                    "audio_seconds": audio_seconds,
+                    "word_count": len(script.split()),
+                    "renderer": renderer_used,
+                    "media": media_metadata,
+                },
+            )
 
         log_event(
             "READY",
