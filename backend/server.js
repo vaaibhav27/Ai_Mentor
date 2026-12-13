@@ -5,6 +5,7 @@ import cors from "cors";
 import path from "path";
 import { fileURLToPath } from "url";
 import healthRoutes from "./routes/healthRoutes.js";
+import buildLogger, { logDestination } from "./utils/logger.js";
 
 import { connectDB, sequelize } from "./config/db.js";
 import { createGracefulShutdown } from "./gracefulShutdown.js";
@@ -47,6 +48,7 @@ import requestContext from "./middleware/requestContext.js";
 import { errorHandler } from "./middleware/errorMiddleware.js";
 
 import { startTokenCleanup } from "./jobs/tokenCleanup.js";
+const log = buildLogger("SERVER");
 validateEnv();
 
 const __filename = fileURLToPath(import.meta.url);
@@ -94,7 +96,7 @@ app.use(
         }
       }
 
-      console.warn("Blocked by CORS");
+      log.warn("Request blocked by CORS");
       const corsError = new Error("Not allowed by CORS");
       corsError.status = 403;
       corsError.expose = true;
@@ -163,10 +165,17 @@ const PORT = process.env.PORT || 5000;
 
 const SHUTDOWN_TIMEOUT = 10_000;
 let server;
+// Drain buffered Pino output before the explicit exits used by startup and shutdown.
+const exitServer = (code) => {
+  logDestination.flushSync();
+  process.exit(code);
+};
 const shutdown = createGracefulShutdown({
+  exit: exitServer,
   getServer: () => server,
   database: sequelize,
   timeoutMs: SHUTDOWN_TIMEOUT,
+  logger: { log: (message) => log.info(message), error: (message) => log.error(message) },
 });
 process.once("SIGTERM", () => {
   void shutdown("SIGTERM");
@@ -177,22 +186,20 @@ process.once("SIGINT", () => {
 
 const startServer = async () => {
   try {
-    console.log("[STARTING] Backend startup");
-    console.log("[CHECK] Connecting to database...");
+    log.info("Backend startup");
+    log.info("Connecting to database...");
 
     await connectDB();
-
-    console.log("[OK] Database connected");
 
     const isDevelopment = process.env.NODE_ENV !== "production";
     const syncOptions = isDevelopment ? { alter: true } : {};
 
     await sequelize.sync(syncOptions);
 
-    console.log(
+    log.info(
       isDevelopment
-        ? "[OK] Database schema synchronized (development auto-alter enabled)"
-        : "[OK] Database schema synchronized",
+        ? "Database schema synchronized (development auto-alter enabled)"
+        : "Database schema synchronized",
     );
 
     server = http.createServer(app);
@@ -201,18 +208,17 @@ const startServer = async () => {
     server.headersTimeout = 65_000;
     server.keepAliveTimeout = 60_000;
     server.on("error", () => {
-      console.error("[FAILED] Backend HTTP server error.");
+      log.error("Backend HTTP server error.");
       process.exitCode = 1;
     });
     startTokenCleanup();
     server.listen(PORT, () => {
-      console.log(`[READY] Backend: http://localhost:${PORT}`);
-      console.log(`[INFO] Allowed frontend origins: ${allowedOrigins.join(", ")}`);
-      console.log("[INFO] Keep this terminal open. Press Ctrl+C to stop the backend.");
+      log.info({ port: PORT }, "Backend listening");
+      log.debug({ originCount: allowedOrigins.length }, "Frontend origins configured");
     });
   } catch {
-    console.error("[FAILED] Backend startup failed:");
-    process.exit(1);
+    log.error("Backend startup failed");
+    exitServer(1);
   }
 };
 

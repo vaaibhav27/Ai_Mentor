@@ -1,7 +1,21 @@
-import { useCallback, useEffect, useState, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { MoreVertical, Trash2, ShieldAlert, UserX, UserCheck } from "lucide-react";
 import { callApi } from "../utils/api";
 import { useToast } from "../context/ToastContext";
+import SavedViewsBar from "../components/SavedViewsBar";
+import {
+  areFiltersEqual,
+  createSavedView,
+  DEFAULT_USER_FILTERS,
+  getCurrentAdminScope,
+  loadSavedViews,
+  persistSavedViews,
+  removeSavedView,
+  renameSavedView,
+  sanitizeUserFilters,
+  sortAccountsList,
+  USER_SORT_OPTIONS,
+} from "../utils/userSavedViews";
 
 function ActionMenu({ account, onAction, isSuperAdmin }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -88,20 +102,7 @@ function ActionMenu({ account, onAction, isSuperAdmin }) {
             left: position.left,
             width: "220px",
           }}
-          className="
-            z-[9999]
-            rounded-2xl
-            bg-card
-            border
-            border-border
-            shadow-2xl
-            overflow-hidden
-            py-2
-            animate-in
-            fade-in
-            zoom-in-95
-            duration-200
-          "
+          className="z-[9999] rounded-2xl bg-card border border-border shadow-2xl overflow-hidden py-2 animate-in fade-in zoom-in-95 duration-200"
         >
           <div className="text-center px-4 py-2 text-[10px] font-black uppercase tracking-widest text-muted border-b border-border/50">
             Actions
@@ -183,11 +184,12 @@ function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const statusRequestsRef = useRef(new Set());
   const [isAddAdminOpen, setIsAddAdminOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
 
-  const [activeFilter, setActiveFilter] = useState(null);
+  const [activeFilter, setActiveFilter] = useState(DEFAULT_USER_FILTERS.activeFilter);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -202,21 +204,50 @@ function UsersPage() {
     account: null,
   });
 
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [search, setSearch] = useState(DEFAULT_USER_FILTERS.search);
+  const [debouncedSearch, setDebouncedSearch] = useState(DEFAULT_USER_FILTERS.search);
+  const [statusFilter, setStatusFilter] = useState(DEFAULT_USER_FILTERS.statusFilter);
+  const [sortBy, setSortBy] = useState(DEFAULT_USER_FILTERS.sortBy);
 
-  const currentAdmin = JSON.parse(localStorage.getItem("user") || "{}");
+  const currentAdmin = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem("user") || "{}");
+    } catch {
+      return {};
+    }
+  }, []);
+  const adminScope = useMemo(() => getCurrentAdminScope(), []);
+  const [savedViews, setSavedViews] = useState(() => loadSavedViews(adminScope));
   const isSuperAdmin = currentAdmin?.role === "superadmin";
+
+  const currentFilters = useMemo(
+    () => ({
+      activeFilter,
+      statusFilter,
+      search,
+      sortBy,
+    }),
+    [activeFilter, statusFilter, search, sortBy],
+  );
+
+  const activeViewId = useMemo(() => {
+    const matched = savedViews.find((view) => areFiltersEqual(view.filters, currentFilters));
+    return matched ? matched.id : null;
+  }, [savedViews, currentFilters]);
 
   const fetchAccounts = useCallback(async () => {
     try {
       setLoading(true);
 
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: "10",
+        search: debouncedSearch,
+        status: statusFilter,
+      });
+
       const [usersResult, adminsResult] = await Promise.allSettled([
-        callApi(
-          `/admin/users?page=${page}&limit=10&search=${debouncedSearch}&status=${statusFilter}`,
-        ),
+        callApi(`/admin/users?${params.toString()}`),
         callApi("/admin/admins"),
       ]);
 
@@ -267,11 +298,7 @@ function UsersPage() {
         createdAt: admin.createdAt,
       }));
 
-      const merged = [...normalizedAdmins, ...normalizedUsers].sort((a, b) => {
-        return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
-      });
-
-      setAccounts(merged);
+      setAccounts([...normalizedAdmins, ...normalizedUsers]);
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -282,6 +309,10 @@ function UsersPage() {
 
   // Debounce search
   useEffect(() => {
+    if (search === debouncedSearch) {
+      return;
+    }
+
     if (search === "") {
       setDebouncedSearch("");
       setPage(1);
@@ -297,7 +328,7 @@ function UsersPage() {
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, debouncedSearch]);
 
   useEffect(() => {
     fetchAccounts();
@@ -306,6 +337,70 @@ function UsersPage() {
   useEffect(() => {
     setPage(1);
   }, [statusFilter]);
+
+  const handleApplyView = useCallback(
+    (view) => {
+      const { filters, hadInvalidFields } = sanitizeUserFilters(view?.filters);
+      setActiveFilter(filters.activeFilter);
+      setStatusFilter(filters.statusFilter);
+      setSearch(filters.search);
+      setDebouncedSearch(filters.search);
+      setSortBy(filters.sortBy);
+      setPage(1);
+
+      if (hadInvalidFields) {
+        showToast(
+          "Some stale or unsupported filters in this view were reset to defaults.",
+          "warning",
+        );
+      }
+    },
+    [showToast],
+  );
+
+  const handleCreateView = useCallback(
+    (name) => {
+      const result = createSavedView(savedViews, {
+        name,
+        filters: currentFilters,
+      });
+      if (result.error) {
+        return { error: result.error };
+      }
+      setSavedViews(result.views);
+      persistSavedViews(adminScope, result.views);
+      showToast(`Saved view "${result.view.name}"`, "success");
+      return { error: null };
+    },
+    [adminScope, currentFilters, savedViews, showToast],
+  );
+
+  const handleRenameView = useCallback(
+    (viewId, newName) => {
+      const result = renameSavedView(savedViews, viewId, newName);
+      if (result.error) {
+        return { error: result.error };
+      }
+      setSavedViews(result.views);
+      persistSavedViews(adminScope, result.views);
+      showToast(`Renamed view to "${result.view.name}"`, "success");
+      return { error: null };
+    },
+    [adminScope, savedViews, showToast],
+  );
+
+  const handleDeleteView = useCallback(
+    (viewId) => {
+      const target = savedViews.find((view) => view.id === viewId);
+      const nextViews = removeSavedView(savedViews, viewId);
+      setSavedViews(nextViews);
+      persistSavedViews(adminScope, nextViews);
+      if (target) {
+        showToast(`Deleted view "${target.name}"`, "info");
+      }
+    },
+    [adminScope, savedViews, showToast],
+  );
 
   const handleAction = async (account, action) => {
     if (!isSuperAdmin) return;
@@ -350,6 +445,12 @@ function UsersPage() {
 
     /* ---------------- STATUS ---------------- */
     if (action === "active" || action === "on-hold") {
+      const previousStatus = account.status;
+      const requestKey = `${account.type}-${account.rawId}`;
+
+      if (statusRequestsRef.current.has(requestKey)) return;
+      statusRequestsRef.current.add(requestKey);
+
       try {
         if (account.type === "admin") {
           if (currentAdmin?.id && account.rawId === currentAdmin.id) {
@@ -370,16 +471,38 @@ function UsersPage() {
 
         await callApi(endpoint, {
           method: "PATCH",
-          body: JSON.stringify({
-            status: action,
-          }),
+          body: JSON.stringify({ status: action }),
         });
 
-        showToast(`Account status updated to ${action}`, "success");
+        showToast(`Account status updated to ${action}`, "success", {
+          action: {
+            label: "Undo",
+            onClick: async () => {
+              if (statusRequestsRef.current.has(requestKey)) return;
+              statusRequestsRef.current.add(requestKey);
+
+              try {
+                await callApi(endpoint, {
+                  method: "PATCH",
+                  body: JSON.stringify({ status: previousStatus }),
+                });
+
+                await fetchAccounts();
+                showToast("Status change undone successfully", "success");
+              } catch (err) {
+                showToast("Failed to undo status change: " + err.message, "error");
+              } finally {
+                statusRequestsRef.current.delete(requestKey);
+              }
+            },
+          },
+        });
 
         await fetchAccounts();
       } catch (err) {
         showToast("Failed to update status: " + err.message, "error");
+      } finally {
+        statusRequestsRef.current.delete(requestKey);
       }
     }
   };
@@ -559,32 +682,36 @@ function UsersPage() {
     }
   };
 
-  const visibleAccounts = accounts.filter((item) => {
-    // Type filter
-    if (activeFilter && item.type !== activeFilter) {
-      return false;
-    }
-
-    // Status filter
-    if (statusFilter === "on-hold" && item.type === "admin") {
-      return false;
-    }
-
-    // Search filter for admins on frontend
-    if (search && item.type === "admin") {
-      const q = search.toLowerCase();
-
-      const nameMatch = item.name?.toLowerCase().includes(q);
-
-      const emailMatch = item.email?.toLowerCase().includes(q);
-
-      if (!nameMatch && !emailMatch) {
+  const visibleAccounts = useMemo(() => {
+    const filtered = accounts.filter((item) => {
+      // Type filter
+      if (activeFilter && item.type !== activeFilter) {
         return false;
       }
-    }
 
-    return true;
-  });
+      // Status filter
+      if (statusFilter === "on-hold" && item.type === "admin") {
+        return false;
+      }
+
+      // Search filter for admins on frontend
+      if (search && item.type === "admin") {
+        const q = search.toLowerCase();
+
+        const nameMatch = item.name?.toLowerCase().includes(q);
+
+        const emailMatch = item.email?.toLowerCase().includes(q);
+
+        if (!nameMatch && !emailMatch) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
+    return sortAccountsList(filtered, sortBy);
+  }, [accounts, activeFilter, search, sortBy, statusFilter]);
 
   if (error && accounts.length === 0) {
     return <div className="p-10 text-center text-red-500">Error: {error}</div>;
@@ -636,19 +763,21 @@ function UsersPage() {
       </div>
 
       {/* Search / Filters */}
-      <div className="px-8 py-4 border-b border-border flex items-center gap-3 justify-between">
+      <div className="px-4 sm:px-8 py-4 border-b border-border flex flex-wrap items-center gap-3 justify-between">
         <input
           type="text"
+          aria-label="Search by name or email"
           placeholder="Search by name or email..."
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
             setPage(1);
           }}
-          className="h-10 px-4 rounded-xl border border-border bg-canvas text-sm font-medium text-main focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 outline-none transition-all flex-1"
+          className="h-10 px-4 rounded-xl border border-border bg-canvas text-sm font-medium text-main focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 outline-none transition-all flex-1 min-w-[200px]"
         />
 
         <select
+          aria-label="Filter by status"
           value={statusFilter}
           onChange={(e) => {
             setStatusFilter(e.target.value);
@@ -659,6 +788,19 @@ function UsersPage() {
           <option value="all">All Status</option>
           <option value="active">Active</option>
           <option value="on-hold">Dismissed</option>
+        </select>
+
+        <select
+          aria-label="Sort accounts"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          className="h-10 px-4 rounded-xl border border-border bg-canvas text-sm font-bold text-muted focus:border-teal-500 outline-none transition-all"
+        >
+          {USER_SORT_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
         </select>
 
         {search && (
@@ -700,6 +842,15 @@ function UsersPage() {
           </span>
         </div>
       </div>
+
+      <SavedViewsBar
+        savedViews={savedViews}
+        activeViewId={activeViewId}
+        onApplyView={handleApplyView}
+        onCreateView={handleCreateView}
+        onRenameView={handleRenameView}
+        onDeleteView={handleDeleteView}
+      />
 
       {/* Users Table */}
       <div className="overflow-x-auto">

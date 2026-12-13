@@ -2,26 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, cleanup } from "@testing-library/react";
 
 /* ─── Mock react-i18next ─────────────────────────────────────────────────────── */
+import messages from "../i18n/locales/en.json";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key, opts) => {
-      const map = {
-        "analytics.weekly_study.title": "Weekly Study Time",
-        "analytics.weekly_study.subtitle": "Study hours recorded this week",
-        "analytics.weekly_study.hours_unit": "hours",
-        "analytics.weekly_study.total_label": "This week",
-        "analytics.weekly_study.empty_title": "No study time recorded this week",
-        "analytics.weekly_study.empty_subtitle":
-          "Complete lessons to start building your weekly chart.",
-        "analytics.weekly_study.sr_caption": "Weekly study time per day",
-        "analytics.weekly_study.sr_day": "Day",
-        "analytics.weekly_study.sr_hours": "Hours",
-      };
-      if (key === "analytics.weekly_study.aria_summary")
-        return `Weekly study time: total ${opts?.total} hours, most on ${opts?.peak}`;
-      if (key === "analytics.weekly_study.aria_empty")
-        return "Weekly study time chart: no data recorded this week";
-      return map[key] ?? opts?.defaultValue ?? key;
+      const value = messages.analytics[key.split(".")[1]];
+      return value.replace(/{{(\w+)}}/g, (_, field) => opts[field]);
     },
     i18n: { language: "en" },
   }),
@@ -34,7 +20,8 @@ vi.mock("recharts", () => {
   const Noop = () => null;
   return {
     ResponsiveContainer: Passthrough,
-    BarChart: ({ children }) => React.createElement("div", { "data-testid": "bar-chart" }, children),
+    BarChart: ({ children }) =>
+      React.createElement("div", { "data-testid": "bar-chart" }, children),
     Bar: Noop,
     Cell: Noop,
     XAxis: Noop,
@@ -62,16 +49,26 @@ Object.defineProperty(window, "matchMedia", {
 import WeeklyStudyTimeCard from "../components/dashboard/WeeklyStudyTimeCard";
 
 /* ─── Helper: build a session for today ─────────────────────────────────────── */
-const todayISO = () => new Date().toISOString().slice(0, 10);
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 9, 12));
+});
+
+const todayISO = () => dayISO(0);
 
 const dayISO = (offsetDays) => {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, "0"),
+    String(d.getDate()).padStart(2, "0"),
+  ].join("-");
 };
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -90,7 +87,7 @@ describe("WeeklyStudyTimeCard — #356", () => {
 
     it("renders the subtitle", () => {
       render(<WeeklyStudyTimeCard studySessions={[]} />);
-      expect(screen.getByText(/study hours recorded this week/i)).toBeDefined();
+      expect(screen.getByText(/hours studied each day this week/i)).toBeDefined();
     });
   });
 
@@ -196,6 +193,23 @@ describe("WeeklyStudyTimeCard — #356", () => {
   /* ── Data aggregation ─────────────────────────────────────────────────────── */
 
   describe("Data aggregation", () => {
+    it("on Monday excludes Sunday and ignores invalid or negative hours", () => {
+      vi.setSystemTime(new Date(2026, 11, 7, 0, 10));
+      render(
+        <WeeklyStudyTimeCard
+          studySessions={[
+            { date: dayISO(-1), hours: 9 },
+            { date: todayISO(), hours: 1.5 },
+            { date: todayISO(), hours: -2 },
+            { date: todayISO(), hours: "Infinity" },
+            { date: todayISO(), hours: 0, duration: 10 },
+          ]}
+        />,
+      );
+      expect(screen.getByTestId("weekly-study-total").textContent).toBe("1.5 hours");
+      expect(screen.getAllByRole("row")).toHaveLength(8);
+    });
+
     it("sums multiple sessions on the same day", () => {
       const sessions = [
         { date: todayISO(), hours: 1.5 },

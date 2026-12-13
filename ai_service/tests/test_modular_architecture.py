@@ -3,6 +3,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from backend.services.job_tracker import JobStatusCache
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -49,6 +50,8 @@ from backend.services.job_tracker import (
     remove_failed_generation_cache,
     shutdown_failed_jobs,
 )
+
+import backend.services.lesson_pipeline as lesson_pipeline
 from backend.services.media_processor import (
     ALLOWED_CELEBRITIES,
     VIDEO_HEIGHT,
@@ -165,6 +168,34 @@ def test_job_tracker_lifecycle():
     assert job_status[job_id]["status"] == "ready"
     assert job_status[job_id]["cloudinary_url"] == "https://cloud.com/video.mp4"
     assert job_status[job_id]["meta"]["provider"] == "gemini"
+
+
+def test_active_job_status_survives_ttl():
+    import backend.services.job_tracker as job_tracker
+
+    job_id = "long_running_job"
+    fake_time = [0]
+    original_job_status = job_tracker.job_status
+
+    job_tracker.job_status = JobStatusCache(
+        maxsize=1000,
+        ttl=10,
+        timer=lambda: fake_time[0],
+    )
+
+    try:
+        job_tracker.queue_job(job_id)
+        job_tracker.init_job_processing(job_id)
+
+        fake_time[0] = 11
+
+        assert job_id in active_jobs
+        assert job_id in job_tracker.job_status
+        assert job_tracker.job_status[job_id]["status"] == "processing"
+    finally:
+        job_tracker.job_status = original_job_status
+        active_jobs.discard(job_id)
+
 
 
 def test_job_tracker_failure_clears_cache():
@@ -297,3 +328,36 @@ def test_main_app_generate_lesson_endpoint():
         assert data["status"] == "Processing"
         assert "jobId" in data
         assert data["cached"] is False
+
+@pytest.mark.parametrize("should_fail", [False, True])
+def test_run_tracked_lesson_releases_active_job_slot(should_fail):
+    job_id = "test_slot_release"
+    active_jobs.add(job_id)
+
+    mock_process = AsyncMock()
+
+    if should_fail:
+        mock_process.side_effect = RuntimeError("Generation failed")
+
+    with patch.object(
+        lesson_pipeline,
+        "process_lesson",
+        mock_process,
+    ):
+        if should_fail:
+            with pytest.raises(RuntimeError):
+                asyncio.run(
+                    lesson_pipeline.run_tracked_lesson(
+                        MagicMock(),
+                        job_id,
+                    )
+                )
+        else:
+            asyncio.run(
+                lesson_pipeline.run_tracked_lesson(
+                    MagicMock(),
+                    job_id,
+                )
+            )
+
+    assert job_id not in active_jobs

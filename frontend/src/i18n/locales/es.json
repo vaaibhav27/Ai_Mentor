@@ -339,19 +339,6 @@
     "due_tomorrow": "Mañana",
     "delete_task_confirm": "¿Estás seguro de que deseas eliminar esta tarea?",
     "task_exists_error": "La tarea ya existe para esta fecha.",
-    "weekly_study": {
-      "title": "Tiempo de estudio semanal",
-      "subtitle": "Horas de estudio registradas esta semana",
-      "hours_unit": "horas",
-      "total_label": "Esta semana",
-      "empty_title": "No se registró tiempo de estudio esta semana",
-      "empty_subtitle": "Completa lecciones para comenzar a construir tu gráfico semanal.",
-      "aria_summary": "Tiempo de estudio semanal: total {{total}} horas, más el {{peak}}",
-      "aria_empty": "Gráfico de tiempo de estudio semanal: sin datos registrados esta semana",
-      "sr_caption": "Tiempo de estudio semanal por día",
-      "sr_day": "Día",
-      "sr_hours": "Horas"
-    },
     "achievements": {
       "title": "Logros",
       "view_all": "Ver todos",
@@ -362,6 +349,31 @@
       "streak_description": "Aprendiz constante",
       "certificate_title": "Primer certificado",
       "empty": "Completa un curso o estudia 3 días seguidos para conseguir tu primer logro."
+    },
+    "hours_unit": "h",
+    "weekly_study_time_total": "Esta semana",
+    "weekly_study_time_caption": "Tiempo de estudio semanal por día",
+    "weekly_study_time_title": "Tiempo de Estudio Semanal",
+    "weekly_study_time_subtitle": "Horas estudiadas cada día de esta semana",
+    "weekly_study_time_hours_value": "{{value}} horas",
+    "weekly_study_time_aria": "Tiempo de estudio semanal: total {{total}} horas, más el {{day}}",
+    "weekly_study_time_col_day": "Día",
+    "weekly_study_time_col_hours": "Horas",
+    "weekly_study_time_empty_title": "No hay tiempo de estudio registrado esta semana",
+    "weekly_study_time_empty_hint": "Tus horas de estudio aparecerán aquí cuando empieces a aprender.",
+    "this_week": "esta semana",
+    "completion_breakdown": {
+      "title": "Desglose de Finalización",
+      "completed": "Completado",
+      "completed_courses": "Cursos completados",
+      "in_progress": "En progreso",
+      "not_started": "No iniciado",
+      "empty_state_message": "Inscríbete en un curso para ver tu progreso",
+      "aria_summary": "Finalización de cursos: {{completed}} completados, {{inProgress}} en progreso, {{notStarted}} no iniciados",
+      "table_caption": "Desglose de finalización de cursos",
+      "status_header": "Estado",
+      "count_header": "Cursos",
+      "percentage_header": "Porcentaje"
     }
   },
   "discussions": {

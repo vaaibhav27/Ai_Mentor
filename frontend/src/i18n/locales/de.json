@@ -339,19 +339,6 @@
     "due_tomorrow": "Morgen",
     "delete_task_confirm": "Sind Sie sicher, dass Sie diese Aufgabe löschen möchten?",
     "task_exists_error": "Aufgabe für dieses Datum existiert bereits.",
-    "weekly_study": {
-      "title": "Wöchentliche Lernzeit",
-      "subtitle": "Lernstunden in dieser Woche",
-      "hours_unit": "Stunden",
-      "total_label": "Diese Woche",
-      "empty_title": "Keine Lernzeit in dieser Woche erfasst",
-      "empty_subtitle": "Schließe Lektionen ab, um dein Wochendiagramm zu starten.",
-      "aria_summary": "Wöchentliche Lernzeit: gesamt {{total}} Stunden, am meisten am {{peak}}",
-      "aria_empty": "Wöchentliches Lernzeitdiagramm: keine Daten für diese Woche",
-      "sr_caption": "Wöchentliche Lernzeit pro Tag",
-      "sr_day": "Tag",
-      "sr_hours": "Stunden"
-    },
     "achievements": {
       "title": "Erfolge",
       "view_all": "Alle anzeigen",
@@ -362,6 +349,31 @@
       "streak_description": "Lernst kontinuierlich",
       "certificate_title": "Erstes Zertifikat",
       "empty": "Schließe einen Kurs ab oder lerne 3 Tage hintereinander, um deinen ersten Erfolg zu erzielen."
+    },
+    "hours_unit": "Std.",
+    "weekly_study_time_total": "Diese Woche",
+    "weekly_study_time_caption": "Wöchentliche Lernzeit pro Tag",
+    "weekly_study_time_title": "Wöchentliche Lernzeit",
+    "weekly_study_time_subtitle": "Stunden, die Sie diese Woche an jedem Tag gelernt haben",
+    "weekly_study_time_hours_value": "{{value}} Stunden",
+    "weekly_study_time_aria": "Wöchentliche Lernzeit: insgesamt {{total}} Stunden, am meisten am {{day}}",
+    "weekly_study_time_col_day": "Tag",
+    "weekly_study_time_col_hours": "Stunden",
+    "weekly_study_time_empty_title": "Diese Woche wurde keine Lernzeit erfasst",
+    "weekly_study_time_empty_hint": "Ihre Lernstunden erscheinen hier, sobald Sie mit dem Lernen beginnen.",
+    "this_week": "diese Woche",
+    "completion_breakdown": {
+      "title": "Abschlussübersicht",
+      "completed": "Abgeschlossen",
+      "completed_courses": "Abgeschlossene Kurse",
+      "in_progress": "In Bearbeitung",
+      "not_started": "Nicht begonnen",
+      "empty_state_message": "Schreiben Sie sich in einen Kurs ein, um Ihren Fortschritt zu sehen",
+      "aria_summary": "Kursabschluss: {{completed}} abgeschlossen, {{inProgress}} in Bearbeitung, {{notStarted}} nicht begonnen",
+      "table_caption": "Übersicht über den Kursabschluss",
+      "status_header": "Status",
+      "count_header": "Kurse",
+      "percentage_header": "Prozentsatz"
     }
   },
   "discussions": {
