@@ -17,8 +17,8 @@ from backend.services.job_tracker import (
     job_lock,
     job_status,
     mark_job_failed,
+    mark_job_ready,
     shutdown_failed_jobs,
-    remove_failed_generation_cache,
 )
 from backend.services import media_processor
 from backend.services.providers import manager as provider_manager
@@ -141,7 +141,9 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
 
         text_path = eff_os.path.join(text_dir, f"{base_filename}.txt")
         audio_path = eff_os.path.join(audio_dir, f"{base_filename}.mp3")
-        final_video = eff_os.path.join(video_dir, f"{base_filename}.mp4")
+        # Stage unmarked renders outside the publicly mounted video directory.
+        final_video = eff_os.path.join(audio_dir, f"{base_filename}.mp4")
+        delivery_path = eff_os.path.join(video_dir, f"{base_filename}.mp4")
 
         # 3️⃣ Save Text to File
         with open(text_path, "w", encoding="utf-8") as f:
@@ -203,7 +205,7 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
             video_response.raise_for_status()
 
             avatar_download = eff_os.path.join(
-                video_dir, f"{base_filename}.avatar-source.mp4"
+                audio_dir, f"{base_filename}.avatar-source.mp4"
             )
             with open(avatar_download, "wb") as video_file:
                 video_file.write(video_response.content)
@@ -316,6 +318,8 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
                 media_processor.apply_ai_disclosure_watermark,
             )
             await disclosure_fn(final_video)
+            eff_os.replace(final_video, delivery_path)
+            final_video = delivery_path
             log_event("OK", "AI-generated disclosure watermark applied")
         except Exception as disclosure_error:
             log_event(
@@ -411,30 +415,24 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
             )
 
         if base_filename not in shutdown_failed_jobs:
-            if base_filename in job_status:
-                job_status[base_filename]["status"] = "ready"
-                job_status[base_filename]["ai_disclosure"] = True
-                job_status[base_filename]["ai_disclosure_label"] = "AI-GENERATED CONTENT"
-                job_status[base_filename]["cloudinary_url"] = cloudinary_url
-                job_status[base_filename]["local_video_url"] = local_video_url
-                job_status[base_filename]["subtitle_url"] = subtitle_vtt_url
-                job_status[base_filename]["subtitle_vtt_url"] = subtitle_vtt_url
-                job_status[base_filename]["subtitle_srt_url"] = subtitle_srt_url
-
-                meta = job_status[base_filename].setdefault("meta", {})
-                timestamps = meta.setdefault("timestamps", {})
-                meta["provider"] = provider_used
-                meta["model"] = model_used
-                meta["duration_ms"] = duration_ms
-                meta["audio_seconds"] = audio_seconds
-                meta["word_count"] = len(script.split())
-                meta["renderer"] = renderer_used
-                meta["ai_disclosure"] = True
-                meta["ai_disclosure_label"] = "AI-GENERATED CONTENT"
-                meta["media"] = media_metadata
-                timestamps["completed_at"] = datetime.datetime.now(
-                    datetime.timezone.utc
-                ).isoformat()
+            mark_job_ready(
+                base_filename=base_filename,
+                cloudinary_url=cloudinary_url,
+                local_video_url=local_video_url,
+                subtitle_vtt_url=subtitle_vtt_url,
+                subtitle_srt_url=subtitle_srt_url,
+                meta_info={
+                    "provider": provider_used,
+                    "model": model_used,
+                    "duration_ms": duration_ms,
+                    "audio_seconds": audio_seconds,
+                    "word_count": len(script.split()),
+                    "renderer": renderer_used,
+                    "media": media_metadata,
+                    "ai_disclosure": True,
+                    "ai_disclosure_label": "AI-GENERATED CONTENT",
+                },
+            )
 
         log_event(
             "READY",

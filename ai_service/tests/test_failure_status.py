@@ -219,8 +219,10 @@ def test_successful_generation_reaches_ready_status(
 
     monkeypatch.setattr(api, "run_ffmpeg_command", fake_ffmpeg)
 
-    async def fake_disclosure(_video_path):
-        return None
+    async def fake_disclosure(video_path):
+        assert Path(video_path).parent == tmp_path / "outputs" / "audio"
+        assert not (tmp_path / "outputs" / "video" / f"{job_id}.mp4").exists()
+        Path(video_path).write_bytes(b"disclosed video")
 
     monkeypatch.setattr(api, "apply_ai_disclosure_watermark", fake_disclosure)
     monkeypatch.setattr(api, "write_subtitles", lambda *_args: (None, None))
@@ -241,6 +243,7 @@ def test_successful_generation_reaches_ready_status(
 
     status = api.job_status[job_id]
     assert status["status"] == "ready"
+    assert (tmp_path / "outputs" / "video" / f"{job_id}.mp4").read_bytes() == b"disclosed video"
     assert status["ai_disclosure"] is True
     assert status["ai_disclosure_label"] == "AI-GENERATED CONTENT"
     assert status["local_video_url"] == f"/video-stream/{job_id}.mp4"
@@ -315,3 +318,4 @@ def test_disclosure_failure_prevents_video_delivery(tmp_path, monkeypatch):
     assert status["error"] == "AI disclosure watermark failed."
     assert "ai_disclosure" not in status
     assert upload_called is False
+    assert not (tmp_path / "outputs" / "video" / f"{job_id}.mp4").exists()

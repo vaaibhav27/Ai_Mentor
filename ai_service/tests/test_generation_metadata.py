@@ -64,6 +64,7 @@ async def test_gemini_metadata():
     with patch("api.gemini_client.models.generate_content", return_value=mock_gemini_response), \
          patch("api.generate_tts", new_callable=AsyncMock) as mock_tts, \
          patch("api.create_avatar_video") as mock_avatar, \
+         patch("api.os.replace"), \
          patch("api.apply_ai_disclosure_watermark", new_callable=AsyncMock) as mock_disclosure, \
          patch("api.requests.get") as mock_get, \
          patch("api.asyncio.create_subprocess_exec", new_callable=AsyncMock, return_value=mock_process) as mock_exec, \
@@ -134,6 +135,7 @@ async def test_groq_metadata_and_mp3_duration():
          patch("api.groq_client.chat.completions.create", return_value=mock_groq_response), \
          patch("api.generate_tts", new_callable=AsyncMock) as mock_tts, \
          patch("api.create_avatar_video", side_effect=Exception("Avatar failed")), \
+         patch("api.os.replace"), \
          patch("api.apply_ai_disclosure_watermark", new_callable=AsyncMock) as mock_disclosure, \
          patch("api.asyncio.create_subprocess_exec", new_callable=AsyncMock) as mock_exec, \
          patch("api.os.path.exists", side_effect=safe_exists), \
