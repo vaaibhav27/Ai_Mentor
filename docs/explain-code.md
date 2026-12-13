@@ -6,22 +6,22 @@ The Explain Code API allows users to explain, debug, or optimize source code usi
 
 ## Endpoint Details
 
-| Property | Value |
-|---|---|
-| HTTP Method | POST |
-| API Endpoint | `/explain-code` |
+| Property       | Value                |
+| -------------- | -------------------- |
+| HTTP Method    | POST                 |
+| API Endpoint   | `/explain-code`      |
 | Request Schema | `ExplainCodeRequest` |
-| Content Type | `application/json` |
+| Content Type   | `application/json`   |
 
 ## Request Parameters
 
 The API accepts the following JSON fields:
 
-| Field | Data Type | Required | Validation |
-|---|---|---|---|
-| `code` | String | Yes | Minimum 1 and maximum 20,000 characters |
-| `language` | String | Yes | Minimum 1 and maximum 50 characters |
-| `mode` | String | Yes | Must be `explain`, `debug`, or `optimize` |
+| Field      | Data Type | Required | Validation                                |
+| ---------- | --------- | -------- | ----------------------------------------- |
+| `code`     | String    | Yes      | Minimum 1 and maximum 20,000 characters   |
+| `language` | String    | Yes      | Minimum 1 and maximum 50 characters       |
+| `mode`     | String    | Yes      | Must be `explain`, `debug`, or `optimize` |
 
 ### Supported Modes
 
@@ -52,6 +52,7 @@ The API accepts the following JSON fields:
 ```
 
 The invalid request fails because:
+
 - The `code` field is empty.
 - `translate` is not a supported mode.
 
