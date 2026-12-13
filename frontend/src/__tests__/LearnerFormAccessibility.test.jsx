@@ -21,6 +21,8 @@ vi.mock("../components/Preferences", () => ({ default: () => null }));
 vi.mock("../i18n/index.js", () => ({ default: {} }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key) => key }) }));
 
+const renderWithRouter = (ui) => render(<MemoryRouter>{ui}</MemoryRouter>);
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -75,11 +77,7 @@ it("supports keyboard selection in the report dialog and labels its description"
 
 it("links profile validation to the file, name and bio inputs", async () => {
   const user = userEvent.setup();
-  render(
-    <MemoryRouter>
-      <CompleteProfilePage />
-    </MemoryRouter>,
-  );
+  renderWithRouter(<CompleteProfilePage />);
   await user.click(screen.getByRole("button", { name: "Complete Profile" }));
   expect(screen.getByLabelText("Upload profile photo")).toHaveAccessibleDescription(
     "Profile photo is required",
@@ -94,7 +92,7 @@ it("links profile validation to the file, name and bio inputs", async () => {
 
 it("focuses the correct settings fields even when the mobile profile is also mounted", async () => {
   const user = userEvent.setup();
-  render(<Settings />);
+  renderWithRouter(<Settings />);
   const main = within(await screen.findByRole("main"));
   for (const name of ["first_name", "last_name", "email", "bio"]) {
     const label = "settings.profile." + name;
@@ -113,7 +111,7 @@ it("focuses the correct settings fields even when the mobile profile is also mou
 
 it("exposes security settings and announces password mismatches", async () => {
   const user = userEvent.setup();
-  render(<Settings />);
+  renderWithRouter(<Settings />);
   const sidebar = within(await screen.findByRole("complementary"));
   await user.click(sidebar.getByRole("button", { name: "settings.nav.password_security" }));
   expect(screen.getByRole("checkbox", { name: "settings.security.login_alerts" })).toBeChecked();
@@ -126,7 +124,7 @@ it("exposes security settings and announces password mismatches", async () => {
 
 it("dismisses account deletion on Escape and clears the confirmation before reopening", async () => {
   const user = userEvent.setup();
-  render(<Settings />);
+  renderWithRouter(<Settings />);
   const sidebar = within(await screen.findByRole("complementary"));
   const trigger = sidebar.getByRole("button", { name: "settings.nav.delete_account" });
   await user.click(trigger);

@@ -244,7 +244,10 @@ function SavedViewsBar({
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
           {createError && (
-            <span role="alert" className="text-[11px] font-semibold text-red-500 w-full sm:w-auto px-1">
+            <span
+              role="alert"
+              className="text-[11px] font-semibold text-red-500 w-full sm:w-auto px-1"
+            >
               {createError}
             </span>
           )}

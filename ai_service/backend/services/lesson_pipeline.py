@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import datetime
 import os
 import sys
 import time
@@ -15,7 +14,7 @@ from backend.schemas.lessons import LessonRequest
 from backend.services.job_tracker import (
     active_jobs,
     job_lock,
-    job_status,
+    init_job_processing,
     mark_job_failed,
     mark_job_ready,
     shutdown_failed_jobs,
@@ -89,25 +88,9 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
     model_used = "unknown"
     audio_seconds = 0.0
 
-    # 1️⃣ Initialize job_status entry if not present
-    if base_filename not in job_status:
-        job_status[base_filename] = {
-            "status": "processing",
-            "meta": {
-                "timestamps": {
-                    "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
-                }
-            },
-        }
-    else:
-        job_status[base_filename]["status"] = "processing"
-        if "meta" not in job_status[base_filename]:
-            job_status[base_filename]["meta"] = {"timestamps": {}}
-        if "timestamps" not in job_status[base_filename]["meta"]:
-            job_status[base_filename]["meta"]["timestamps"] = {}
-        job_status[base_filename]["meta"]["timestamps"]["started_at"] = (
-            datetime.datetime.now(datetime.timezone.utc).isoformat()
-        )
+    if base_filename in shutdown_failed_jobs:
+        return
+    init_job_processing(base_filename)
 
     try:
         log_event(
@@ -162,7 +145,7 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
             pitch = data.speech_pitch if data.speech_pitch else "+0Hz"
 
             tts_fn = _resolve_callable("generate_tts", media_processor.generate_tts)
-            await tts_fn(
+            timing_events = await tts_fn(
                 script, audio_path, voice_id=selected_voice, rate=rate, pitch=pitch
             )
 
@@ -337,7 +320,8 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
         vtt_path, srt_path = None, None
         try:
             vtt_path, srt_path = subtitles_writer(
-                script, audio_path, eff_os.path.join(video_dir, base_filename)
+                script, audio_path, eff_os.path.join(video_dir, base_filename),
+                timing_events=timing_events,
             )
             log_event("OK", "Subtitle files created")
         except Exception as sub_err:

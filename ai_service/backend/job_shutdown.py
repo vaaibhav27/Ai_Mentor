@@ -21,7 +21,7 @@ async def wait_for_jobs_to_finish(
         await asyncio.sleep(poll_interval)
 
     for job_id in list(active_jobs):
-        if job_status.get(job_id, {}).get("status") == "processing":
+        if job_status.get(job_id, {}).get("status") in ("queued", "processing"):
             shutdown_failed_jobs.add(job_id)
             try:
                 status = job_status[job_id]
@@ -36,6 +36,10 @@ async def wait_for_jobs_to_finish(
                     "failed_at",
                     datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 )
+                # Terminal jobs must leave the non-expiring active cache.
+                finish = getattr(job_status, "finish", None)
+                if finish is not None:
+                    finish(job_id)
             finally:
                 if generation_cache is not None:
                     for key, cached_job_id in list(generation_cache.items()):

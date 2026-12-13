@@ -6,7 +6,6 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import Analytics from "../pages/Analytics";
 import DateRangeSelector from "../components/DateRangeSelector";
-import { ok } from "node:assert";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const analyticsSource = readFileSync(resolve(here, "../pages/Analytics.jsx"), "utf8");

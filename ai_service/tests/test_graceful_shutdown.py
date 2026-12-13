@@ -29,21 +29,44 @@ def test_shutdown_waits_for_job_that_finishes():
 
         async def finish_job():
             await asyncio.sleep(0.02)
+            job_status["job-1"]["status"] = "completed"
             active_jobs.discard("job-1")
 
         task = asyncio.create_task(finish_job())
+
         await wait_for_jobs_to_finish(
             active_jobs,
             job_status,
             failed_jobs,
-            timeout_seconds=0.5,
-            poll_interval=0.005,
+            timeout_seconds=1,
+            poll_interval=0.01,
         )
+
         await task
 
         assert active_jobs == set()
         assert failed_jobs == set()
-        assert job_status["job-1"]["status"] == "processing"
+        assert job_status["job-1"]["status"] == "completed"
+
+    asyncio.run(scenario())
+
+
+def test_shutdown_with_no_active_jobs():
+    async def scenario():
+        active_jobs = set()
+        job_status = {}
+        failed_jobs = set()
+
+        await wait_for_jobs_to_finish(
+            active_jobs,
+            job_status,
+            failed_jobs,
+            timeout_seconds=30,
+        )
+
+        assert active_jobs == set()
+        assert failed_jobs == set()
+        assert job_status == {}
 
     asyncio.run(scenario())
 
@@ -163,3 +186,23 @@ def test_late_failure_preserves_shutdown_status_and_cleans_cache():
         job_tracker.shutdown_failed_jobs.discard(job_id)
         job_tracker.job_status.pop(job_id, None)
         job_tracker.generation_cache.clear()
+
+
+def test_shutdown_releases_queued_and_processing_jobs_to_terminal_ttl():
+    clock = [0]
+    statuses = job_tracker.JobStatusCache(maxsize=10, ttl=5, timer=lambda: clock[0])
+    for state in ("queued", "processing"):
+        statuses.set_active(state, {"status": state})
+    cache = {"a": "queued", "b": "processing", "c": "unrelated"}
+    failed = set()
+    clock[0] = 10
+    asyncio.run(wait_for_jobs_to_finish(
+        {"queued", "processing"}, statuses, failed, timeout_seconds=0, generation_cache=cache,
+    ))
+    assert failed == {"queued", "processing"}
+    assert cache == {"c": "unrelated"}
+    for job in failed:
+        assert statuses[job]["failure_code"] == "shutdown_timeout"
+        assert statuses[job]["status"] == "failed"
+    clock[0] += 6
+    assert all(job not in statuses for job in failed)
