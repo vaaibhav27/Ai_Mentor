@@ -19,9 +19,9 @@ describe("admin API client", () => {
       }),
     );
 
-    await expect(
-      callApi("/courses", { headers: { "X-Trace": "trace" } }),
-    ).resolves.toEqual({ success: true });
+    await expect(callApi("/courses", { headers: { "X-Trace": "trace" } })).resolves.toEqual({
+      success: true,
+    });
 
     expect(fetch).toHaveBeenCalledWith(
       "/api/courses",
@@ -88,8 +88,6 @@ describe("admin API client", () => {
       }),
     );
 
-    await expect(callApi("/broken")).rejects.toThrow(
-      "Request failed with status 500",
-    );
+    await expect(callApi("/broken")).rejects.toThrow("Request failed with status 500");
   });
 });
