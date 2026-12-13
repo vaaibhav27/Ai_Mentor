@@ -1,8 +1,11 @@
+import buildLogger, { requestIds } from "../utils/logger.js";
 import { Queue, Worker } from "bullmq";
 import dotenv from "dotenv";
 import AIVideo from "../models/AIVideo.js";
-import { getAiServiceHeaders } from "../utils/aiService.js";
+import { getAIServiceHeaders } from "../utils/aiService.js";
+
 dotenv.config();
+const log = buildLogger("VIDEO_QUEUE");
 
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL;
 const connection = {
@@ -18,64 +21,82 @@ const processVideoJob = async (job) => {
 
   const { courseTitle, lessonTitle, celebrity, userPreferences, aiVideoId } = job.data;
 
-  try {
-    const {
-      courseId,
-      lessonId,
+  const response = await fetch(`${AI_SERVICE_URL}/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAIServiceHeaders() },
+    body: JSON.stringify({
+      course: courseTitle,
+      topic: lessonTitle,
       celebrity,
-      courseTitle,
-      lessonTitle,
-      userPreferences,
-      resolve,
-      reject,
-    } = job;
+      preferences: userPreferences || null,
+    }),
+  });
 
-    const response = await fetch(`${AI_SERVICE_URL}/generate`, {
-      method: "POST",
-      headers: getAiServiceHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({
-        course: courseTitle,
-        topic: lessonTitle,
-        celebrity: celebrity,
-        preferences: userPreferences || null,
-      }),
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`AI service error ${response.status}: ${errText}`);
-    }
-
-    const data = await response.json();
-    // data = { status, filename, text_file, audio_file, jobId }
-
-    // Save DB record immediately with jobId so status route can update it later
-    await AIVideo.create({
-      courseId: Number(courseId),
-      lessonId: String(lessonId),
-      celebrity: String(celebrity).toLowerCase(),
-      videoUrl: "", // will be updated by status route when Cloudinary URL is ready
-      transcriptName: data.text_file || null,
-      jobId: String(data.jobId),
-    });
-
-    // Resolve with the jobId — frontend will poll /api/ai/status/:jobId
-    resolve({ id: String(data.jobId) });
-  } catch (err) {
-    job.reject(err);
-  } finally {
-    isProcessing = false;
-    processNext();
+  if (!response.ok) {
+    throw new Error(`AI service request failed (${response.status})`);
   }
 
-    const data = await response.json(); 
-    await AIVideo.create({
-      courseId: Number(courseId),
-      lessonId: String(lessonId),
-      celebrity: String(celebrity).tolowerCase(),
-      videoUrl: "", // will be updated by status route when cloudinary URL is ready
-      transcriptName: data.text_file || null,
+  const data = await response.json();
+  await AIVideo.update(
+    {
       jobId: String(data.jobId),
-    });
-  },
+      transcriptName: data.text_file || null,
+    },
+    { where: { id: aiVideoId } },
+  );
+  return data;
+};
+
+const ensureVideoWorker = () => {
+  if (videoWorker) return videoWorker;
+
+  videoWorker = new Worker("video", processVideoJob, { connection });
+  videoWorker.on("completed", (job) => {
+    log.info({ jobId: job.id }, "Video job completed");
+  });
+  videoWorker.on("failed", async (job, err) => {
+    log.error({ jobId: job?.id, err }, "Video job failed");
+    if (job?.data?.aiVideoId) {
+      try {
+        await AIVideo.update(
+          { status: "failed", error: "Video generation failed" },
+          { where: { id: job.data.aiVideoId } },
+        );
+      } catch (dbErr) {
+        log.error({ jobId: job.id, err: dbErr }, "Failed to update video status");
+      }
+    }
+  });
+  return videoWorker;
+};
+
+let customVideoQueue;
+
+export const setVideoQueue = (queue) => {
+  customVideoQueue = queue;
+};
+
+export const getVideoQueue = () => {
+  if (customVideoQueue) return customVideoQueue;
+
+  videoQueue ??= new Queue("video", {
+    connection,
+    defaultJobOptions: {
+      attempts: 3,
+      backoff: { type: "exponential", delay: 5000 },
+      removeOnComplete: true,
+      removeOnFail: true,
+    },
+  });
+  // A long-lived worker must not inherit the ID of the first request that starts it.
+  requestIds.exit(ensureVideoWorker);
+  return videoQueue;
+};
+
+export const closeVideoQueue = async () => {
+  customVideoQueue = undefined;
+  const resources = [videoWorker, videoQueue].filter(Boolean);
+  videoWorker = undefined;
+  videoQueue = undefined;
+  await Promise.all(resources.map((resource) => resource.close()));
 };

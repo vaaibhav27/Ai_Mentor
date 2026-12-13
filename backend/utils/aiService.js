@@ -1,16 +1,7 @@
-function getAiServiceHeaders(baseHeaders = {}) {
-  const serviceKey = process.env.AI_SERVICE_API_KEY?.trim();
-
-  if (!serviceKey) {
-    return { ...baseHeaders };
+export function getAIServiceHeaders(serviceKey = process.env.AI_SERVICE_KEY) {
+  if (typeof serviceKey !== "string" || !serviceKey.trim()) {
+    throw new Error("AI service credential is not configured");
   }
 
-  return {
-    ...baseHeaders,
-    'x-service-key': serviceKey,
-  };
+  return { "x-service-key": serviceKey.trim() };
 }
-
-export{
-  getAiServiceHeaders,
-};
