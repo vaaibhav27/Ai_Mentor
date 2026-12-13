@@ -284,8 +284,7 @@ export default function Settings() {
     newPassword: "",
     confirmPassword: "",
   });
-  // eslint-disable-next-line no-unused-vars
-  const [passwordError, setPasswordError] = useState("");
+  const [passwordSubmitted, setPasswordSubmitted] = useState(false);
   // eslint-disable-next-line no-unused-vars
   const [pwFocused, setPwFocused] = useState(false);
 
@@ -514,7 +513,7 @@ export default function Settings() {
   const activeMobileNav = NAV_KEYS.find((n) => n.key === mobileModalKey);
 
   /* ── shared panel renderers ── */
-  function ProfilePanel() {
+  function ProfilePanel(scope) {
     return (
       <div className="w-full max-w-5xl">
         <div className="hidden lg:block mb-8">
@@ -554,12 +553,13 @@ export default function Settings() {
                     </div>
                   )}
                   {/* Camera icon — sits outside the avatar at bottom-right */}
-                  <label className="absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-card bg-[#475569] text-white shadow-[0_3px_10px_rgba(0,0,0,0.28)] transition-colors hover:bg-[#334155] cursor-pointer">
+                  <label className="focus-within:ring-2 absolute -bottom-2 -right-2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-card bg-[#475569] text-white shadow-[0_3px_10px_rgba(0,0,0,0.28)] transition-colors hover:bg-[#334155] cursor-pointer">
                     <Camera className="h-4 w-4" />
                     <input
                       type="file"
+                      aria-label="Upload profile photo"
                       accept="image/*"
-                      hidden
+                      className="sr-only"
                       onChange={(e) => setAvatarFile(e.target.files[0])}
                     />
                   </label>
@@ -588,10 +588,15 @@ export default function Settings() {
               <div className="flex-1 space-y-5 min-w-0">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                   <div className="space-y-2">
-                    <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                    <label
+                      htmlFor={scope + "-settings-first-name"}
+                      className="block text-xs font-bold uppercase tracking-wide text-muted"
+                    >
                       {t("settings.profile.first_name")}
                     </label>
                     <input
+                      id={scope + "-settings-first-name"}
+                      autoComplete="given-name"
                       type="text"
                       value={formData.firstName}
                       onChange={(e) => handleInputChange("firstName", e.target.value)}
@@ -599,10 +604,15 @@ export default function Settings() {
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                    <label
+                      htmlFor={scope + "-settings-last-name"}
+                      className="block text-xs font-bold uppercase tracking-wide text-muted"
+                    >
                       {t("settings.profile.last_name")}
                     </label>
                     <input
+                      id={scope + "-settings-last-name"}
+                      autoComplete="family-name"
                       type="text"
                       value={formData.lastName}
                       onChange={(e) => handleInputChange("lastName", e.target.value)}
@@ -611,10 +621,15 @@ export default function Settings() {
                   </div>
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                  <label
+                    htmlFor={scope + "-settings-email"}
+                    className="block text-xs font-bold uppercase tracking-wide text-muted"
+                  >
                     {t("settings.profile.email")}
                   </label>
                   <input
+                    id={scope + "-settings-email"}
+                    autoComplete="email"
                     type="email"
                     value={formData.email}
                     onChange={(e) => handleInputChange("email", e.target.value)}
@@ -622,10 +637,14 @@ export default function Settings() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                  <label
+                    htmlFor={scope + "-settings-bio"}
+                    className="block text-xs font-bold uppercase tracking-wide text-muted"
+                  >
                     {t("settings.profile.bio")}
                   </label>
                   <textarea
+                    id={scope + "-settings-bio"}
                     value={formData.bio}
                     onChange={(e) => handleInputChange("bio", e.target.value)}
                     className="min-h-[120px] w-full resize-none rounded-xl border border-border bg-canvas-alt px-4 py-3 text-sm leading-6 text-main transition focus:border-[#3867D6] focus:ring-4 focus:ring-[#3867D6]/10"
@@ -703,6 +722,7 @@ export default function Settings() {
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  aria-label={t(item.labelKey)}
                   checked={settingsData.notifications[item.key]}
                   onChange={(e) =>
                     setSettingsData((prev) => ({
@@ -789,7 +809,17 @@ export default function Settings() {
                 ? "Password must contain a special character"
                 : null;
 
-  const PasswordSecurityPanel = () => (
+  const currentError =
+    passwordSubmitted && !passwordData.currentPassword ? "Enter your current password" : "";
+  const newError = pwHint || (passwordSubmitted && !pw ? "Enter a new password" : "");
+  const confirmError =
+    passwordData.confirmPassword && passwordData.confirmPassword !== pw
+      ? "New passwords do not match!"
+      : passwordSubmitted && !passwordData.confirmPassword
+        ? "Confirm your new password"
+        : "";
+
+  const PasswordSecurityPanel = (scope) => (
     <div className="w-full">
       <div className="hidden lg:block mb-8">
         <h1 className="text-2xl font-extrabold tracking-tight text-main mb-2">
@@ -827,6 +857,7 @@ export default function Settings() {
               <label className="relative inline-flex items-center cursor-pointer">
                 <input
                   type="checkbox"
+                  aria-label={t(item.labelKey)}
                   checked={settingsData.security[item.key]}
                   onChange={(e) =>
                     setSettingsData((prev) => ({
@@ -852,10 +883,17 @@ export default function Settings() {
             <div className="space-y-5">
               {/* Current Password */}
               <div className="relative space-y-2">
-                <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                <label
+                  htmlFor={scope + "-settings-current-password"}
+                  className="block text-xs font-bold uppercase tracking-wide text-muted"
+                >
                   {t("settings.security.current_password")}
                 </label>
                 <input
+                  id={scope + "-settings-current-password"}
+                  aria-invalid={Boolean(currentError)}
+                  aria-describedby={currentError ? scope + "-settings-current-error" : undefined}
+                  autoComplete="current-password"
                   type={showCurrentPassword ? "text" : "password"}
                   value={passwordData.currentPassword}
                   onChange={(e) =>
@@ -868,6 +906,10 @@ export default function Settings() {
                 />
                 <button
                   type="button"
+                  aria-label={
+                    showCurrentPassword ? "Hide current password" : "Show current password"
+                  }
+                  aria-pressed={showCurrentPassword}
                   onClick={() => setShowCurrentPassword(!showCurrentPassword)}
                   className="absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-card hover:text-main"
                 >
@@ -878,15 +920,31 @@ export default function Settings() {
                   )}
                 </button>
               </div>
+              {currentError && (
+                <p
+                  role="alert"
+                  id={scope + "-settings-current-error"}
+                  className="text-xs text-red-500"
+                >
+                  {currentError}
+                </p>
+              )}
 
               {/* New Password + single step-by-step hint */}
               <div>
                 <div className="relative space-y-2">
-                  <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                  <label
+                    htmlFor={scope + "-settings-new-password"}
+                    className="block text-xs font-bold uppercase tracking-wide text-muted"
+                  >
                     {t("settings.security.new_password")}
                   </label>
                   <input
                     type={showNewPassword ? "text" : "password"}
+                    id={scope + "-settings-new-password"}
+                    autoComplete="new-password"
+                    aria-describedby={newError ? scope + "-settings-new-password-hint" : undefined}
+                    aria-invalid={Boolean(newError)}
                     value={pw}
                     onFocus={() => setPwFocused(true)}
                     onBlur={() => setPwFocused(false)}
@@ -895,7 +953,6 @@ export default function Settings() {
                         ...prev,
                         newPassword: e.target.value,
                       }));
-                      setPasswordError("");
                     }}
                     className={`h-11 w-full rounded-xl border bg-canvas-alt px-4 pr-12 text-sm font-semibold text-main transition focus:border-[#3867D6] focus:ring-4 focus:ring-[#3867D6]/10 ${
                       pw.length > 0 && !allPwValid
@@ -907,6 +964,8 @@ export default function Settings() {
                   />
                   <button
                     type="button"
+                    aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+                    aria-pressed={showNewPassword}
                     onClick={() => setShowNewPassword(!showNewPassword)}
                     className="absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-card hover:text-main"
                   >
@@ -916,21 +975,31 @@ export default function Settings() {
 
                 {/* ── Single inline hint ── */}
                 <div
-                  className={`overflow-hidden transition-all duration-200 ease-in-out ${pwHint ? "max-h-8 opacity-100 mt-1.5" : "max-h-0 opacity-0 mt-0"}`}
+                  className={`overflow-hidden transition-all duration-200 ease-in-out ${newError ? "max-h-8 opacity-100 mt-1.5" : "max-h-0 opacity-0 mt-0"}`}
                 >
-                  <p className="text-[12px] text-orange-500 dark:text-orange-400 font-sans pl-1">
-                    {pwHint}
+                  <p
+                    id={scope + "-settings-new-password-hint"}
+                    role="status"
+                    className="text-[12px] text-orange-500 dark:text-orange-400 font-sans pl-1"
+                  >
+                    {newError}
                   </p>
                 </div>
               </div>
 
               {/* Confirm Password */}
               <div className="relative space-y-2">
-                <label className="block text-xs font-bold uppercase tracking-wide text-muted">
+                <label
+                  htmlFor={scope + "-settings-confirm-password"}
+                  className="block text-xs font-bold uppercase tracking-wide text-muted"
+                >
                   {t("settings.security.confirm_password")}
                 </label>
                 <input
                   type={showConfirmPassword ? "text" : "password"}
+                  id={scope + "-settings-confirm-password"}
+                  aria-invalid={Boolean(confirmError)}
+                  aria-describedby={confirmError ? scope + "-settings-confirm-error" : undefined}
                   autoComplete="new-password"
                   value={passwordData.confirmPassword}
                   onChange={(e) => {
@@ -938,7 +1007,6 @@ export default function Settings() {
                       ...prev,
                       confirmPassword: e.target.value,
                     }));
-                    setPasswordError("");
                   }}
                   className={`h-11 w-full rounded-xl border bg-canvas-alt px-4 pr-12 text-sm font-semibold text-main transition focus:border-[#3867D6] focus:ring-4 focus:ring-[#3867D6]/10 ${
                     passwordData.confirmPassword.length > 0
@@ -950,6 +1018,10 @@ export default function Settings() {
                 />
                 <button
                   type="button"
+                  aria-label={
+                    showConfirmPassword ? "Hide confirm password" : "Show confirm password"
+                  }
+                  aria-pressed={showConfirmPassword}
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                   className="absolute bottom-1.5 right-2 flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-card hover:text-main"
                 >
@@ -960,6 +1032,15 @@ export default function Settings() {
                   )}
                 </button>
               </div>
+              {confirmError && (
+                <p
+                  role="alert"
+                  id={scope + "-settings-confirm-error"}
+                  className="text-xs text-red-500"
+                >
+                  {confirmError}
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -974,6 +1055,7 @@ export default function Settings() {
           </button>
           <button
             onClick={async () => {
+              setPasswordSubmitted(true);
               if (
                 !passwordData.currentPassword ||
                 !passwordData.newPassword ||
@@ -1001,6 +1083,7 @@ export default function Settings() {
                   },
                   { headers: { Authorization: `Bearer ${token}` } },
                 );
+                setPasswordSubmitted(false);
                 toast.success("Password updated successfully!");
                 setPasswordData({
                   currentPassword: "",
@@ -1075,7 +1158,7 @@ export default function Settings() {
     </div>
   );
 
-  const AccessibilityPanel = () => (
+  const AccessibilityPanel = (scope) => (
     <div className="w-full">
       <div className="hidden lg:block mb-8">
         <h1 className="text-2xl font-extrabold tracking-tight text-main mb-2">Accessibility</h1>
@@ -1107,11 +1190,11 @@ export default function Settings() {
         </div>
 
         <div>
-          <label htmlFor="text-scale" className="block font-bold text-main mb-2">
+          <label htmlFor={scope + "-text-scale"} className="block font-bold text-main mb-2">
             Text Size
           </label>
           <select
-            id="text-scale"
+            id={scope + "-text-scale"}
             value={accessibilitySettings.textScale}
             onChange={(e) =>
               setAccessibilitySettings((prev) => ({
@@ -1165,7 +1248,7 @@ export default function Settings() {
     </div>
   );
 
-  const LanguagePanel = () => (
+  const LanguagePanel = (scope) => (
     <div className="w-full">
       <div className="hidden lg:block mb-8">
         <h1 className="text-2xl font-extrabold tracking-tight text-main mb-2">
@@ -1176,10 +1259,14 @@ export default function Settings() {
       <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-6 md:p-8">
         <div className="p-5 sm:p-6">
           <div>
-            <h3 className="mb-1 text-lg font-extrabold tracking-tight text-main">
+            <label
+              htmlFor={scope + "-settings-language"}
+              className="mb-1 text-lg font-extrabold tracking-tight text-main"
+            >
               {t("settings.language.interface_language")}
-            </h3>
+            </label>
             <select
+              id={scope + "-settings-language"}
               value={settingsData.appearance.language}
               onChange={(e) =>
                 setSettingsData((prev) => ({
@@ -1239,7 +1326,7 @@ export default function Settings() {
     </div>
   );
 
-  const ContactPanel = () => (
+  const ContactPanel = (scope) => (
     <div className="max-w-[896px]">
       <div className="hidden lg:block mb-8">
         <h1 className="text-[30px] font-bold text-main font-sans mb-2">
@@ -1250,11 +1337,15 @@ export default function Settings() {
       <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
         <div className="p-5 sm:p-6">
           <div>
-            <label className="block text-sm font-medium text-muted mb-2 font-sans">
+            <label
+              htmlFor={scope + "-settings-contact-subject"}
+              className="block text-sm font-medium text-muted mb-2 font-sans"
+            >
               {t("settings.contactus.subject")}
             </label>
             <input
               type="text"
+              id={scope + "-settings-contact-subject"}
               value={contactForm.subject}
               onChange={(e) => setContactForm((prev) => ({ ...prev, subject: e.target.value }))}
               placeholder="Enter subject..."
@@ -1262,11 +1353,15 @@ export default function Settings() {
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-muted mb-2 font-sans">
+            <label
+              htmlFor={scope + "-settings-contact-message"}
+              className="block text-sm font-medium text-muted mb-2 font-sans"
+            >
               {t("settings.contactus.message")}
             </label>
             <textarea
               value={contactForm.message}
+              id={scope + "-settings-contact-message"}
               onChange={(e) => setContactForm((prev) => ({ ...prev, message: e.target.value }))}
               rows={6}
               placeholder="Describe your issue or question..."
@@ -1287,16 +1382,16 @@ export default function Settings() {
     </div>
   );
 
-  const renderPanel = (key) => {
+  const renderPanel = (key, scope) => {
     switch (key) {
       case "profile":
-        return ProfilePanel();
+        return ProfilePanel(scope);
 
       case "notifications":
         return NotificationsPanel();
 
       case "password_security":
-        return PasswordSecurityPanel();
+        return PasswordSecurityPanel(scope);
 
       case "preferences":
         return (
@@ -1322,13 +1417,13 @@ export default function Settings() {
         return AppearancePanel();
 
       case "accessibility":
-        return AccessibilityPanel();
+        return AccessibilityPanel(scope);
 
       case "language":
-        return LanguagePanel();
+        return LanguagePanel(scope);
 
       case "contactus":
-        return ContactPanel();
+        return ContactPanel(scope);
 
       default:
         return null;
@@ -1424,7 +1519,7 @@ export default function Settings() {
 
             {/* ── Desktop main content ── */}
             <main className="hidden min-w-0 flex-1 lg:block">
-              {renderPanel(activeSetting)}
+              {renderPanel(activeSetting, "desktop")}
               <FloatingAssistant
                 page="settings"
                 onNavigateSetting={(settingKey) => {
@@ -1466,7 +1561,7 @@ export default function Settings() {
         onClose={closeMobileModal}
         title={activeMobileNav ? t(activeMobileNav.labelKey) : ""}
       >
-        {mobileModalKey && renderPanel(mobileModalKey)}
+        {mobileModalKey && renderPanel(mobileModalKey, "mobile")}
       </MobileModal>
 
       {/* ── DELETE ACCOUNT POPUP ── */}
@@ -1484,6 +1579,7 @@ export default function Settings() {
             </p>
             <input
               type="text"
+              aria-label="Type DELETE to confirm account deletion"
               placeholder="Type DELETE here..."
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
