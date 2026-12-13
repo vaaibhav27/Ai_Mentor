@@ -28,7 +28,6 @@ const getUserAnalytics = async (req, res, next) => {
       certificates: analytics.certificates || [],
     });
   } catch (error) {
-    console.error("ANALYTICS ERROR:", error);
     return forwardError(
       next,
       res,
@@ -39,6 +38,7 @@ const getUserAnalytics = async (req, res, next) => {
         [],
         error?.message || "Analytics lookup failed",
       ),
+      error,
     );
   }
 };
@@ -98,7 +98,6 @@ const recordStudySession = async (req, res, next) => {
       analytics: user.analytics,
     });
   } catch (error) {
-    console.error("STUDY SESSION ERROR:", error);
     return forwardError(
       next,
       res,
@@ -109,6 +108,7 @@ const recordStudySession = async (req, res, next) => {
         [],
         error?.message || "Study session update failed",
       ),
+      error,
     );
   }
 };

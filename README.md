@@ -152,6 +152,27 @@ Ai_Mentor/
 └── README.md                Repository overview
 ```
 
+### Service directory glossary
+
+This table explains what each main application directory does and where its code starts.
+
+| Directory        | Purpose                               | Main entry files                                                                          | Key responsibilities                                                                                    |
+| ---------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `backend/`       | Learner-facing Node.js API.           | `backend/server.js`                                                                       | Handles learner requests, authentication, database operations, and background jobs.                     |
+| `frontend/`      | Learner-facing React application.     | `frontend/src/main.jsx`, `frontend/src/App.jsx`, `frontend/vite.config.js`                | Provides the learner interface, including dashboards, courses, and authentication.                      |
+| `frontendAdmin/` | Administrator React application.      | `frontendAdmin/src/main.jsx`, `frontendAdmin/src/App.jsx`, `frontendAdmin/vite.config.js` | Provides administrative pages and tools for managing platform content and operations.                   |
+| `backendAdmin/`  | Administrative Node.js API.           | `backendAdmin/server.js`                                                                  | Handles protected administrative requests, authentication, and database operations.                     |
+| `ai_service/`    | Python FastAPI AI service.            | `ai_service/backend/main.py`                                                              | Provides AI lesson generation, API endpoints, media processing, and background job management.          |
+| `scripts/`       | Shared setup and development scripts. | `scripts/dev-runner.cjs`, `scripts/install-dependencies.cjs`                              | Starts development services, installs dependencies, and provides testing, review, and security scripts. |
+
+**Additional AI service locations:**
+
+- `ai_service/backend/api/v1/router.py` connects the versioned API routes.
+- `ai_service/backend/api/v1/endpoints/` contains individual API endpoint modules.
+- `ai_service/backend/services/` contains AI generation, media processing, and job-management logic.
+
+**Note:** The `vite.config.js` files configure the frontend development and build process. The React applications start from their respective `src/main.jsx` files.
+
 ## Prerequisites
 
 Install the following before setting up the repository:
@@ -181,6 +202,7 @@ Then copy each required `.env.example` file to `.env`. Use [`initalSetup.md`](./
 
 ```bash
 npm run setup
+
 ```
 
 The complete setup command:
@@ -221,7 +243,7 @@ Use this day-one sequence when setting up your local environment for the first t
 
 Verify these tools before cloning or running setup:
 
-- **Node.js 18+** (`node -v`, CI uses Node.js 20) and **npm** (`npm -v`)
+- **Node.js 22.13+** (`node -v`, CI uses Node.js 22) and **npm** (`npm -v`)
 - **Python 3.10+** (`python --version`, CI uses Python 3.11)
 - **PostgreSQL 14+** (`psql --version`) or a [Neon](https://neon.tech) account
 - **Redis / Memurai** listening on port `6379` (required for queued AI video jobs)
@@ -314,6 +336,20 @@ Before opening a pull request:
 6. Confirm no environment files, credentials, generated media, uploads, or build output are staged.
 
 Prettier is pinned in the root package and uses the repository configuration in `.prettierrc.json`. Dependencies, builds, coverage, runtime uploads, environment files, caches, and generated media are excluded through `.prettierignore`.
+
+### Learner journey API test
+
+Run the isolated learner journey test from the repository root:
+
+```bash
+node --test backend/tests/learnerJourney.e2e.test.js
+```
+
+This is an API-level test that sends HTTP requests to an isolated Express server, not browser UI automation. Learner and course data are mocked. No persistent test data or real database transaction is required. Teardown restores mocked model methods and closes the temporary server.
+
+The backend npm test command also discovers and runs this test as part of the full backend test suite.
+
+Quiz submission is not covered because the current backend does not expose a quiz submission endpoint.
 
 ## Continuous integration
 

@@ -46,7 +46,7 @@ Generated media is temporary when Cloudinary delivery succeeds. The service remo
 The local environment requires:
 
 - Python 3.11 available through `python`
-- FFmpeg available on `PATH`
+- FFmpeg and ffprobe available on `PATH`
 - Redis or Memurai listening on port `6379` for queued video generation
 - `ai_service/backend/.env` with a real `GEMINI_API_KEY`
 
@@ -116,6 +116,20 @@ Create `ai_service/backend/.env` from `ai_service/backend/.env.example`.
 
 Setup output reports only variable names and `<configured>` markers. Do not commit `.env` files or share credential values.
 
+### Browser origins
+
+`CORS_ALLOWED_ORIGINS` defaults to `http://localhost:5173,http://localhost:5174` for local development.
+In production, replace the defaults with the exact frontend origins, for example
+`CORS_ALLOWED_ORIGINS=https://learn.example,https://admin.example`.
+Set the variable to an empty string to disable cross-origin browser access.
+
+Each entry must be an HTTP or HTTPS origin with an optional port. A trailing slash is accepted.
+Wildcards, user information, paths, queries and fragments prevent startup.
+
+The service allows cross-origin `GET`, `POST` and `HEAD` requests with `Authorization` and `Content-Type`.
+Cross-origin cookies are disabled. Protected endpoints still require OAuth2 bearer tokens.
+Keep service keys on the server.
+
 ### Celebrity source videos
 
 Place source video files in `ai_service/backend/input/`. File names must match the supported source name in lowercase. The service uses `modi.mp4` as the default local fallback when a requested source video is unavailable.
@@ -159,11 +173,56 @@ For direct debugging only, the underlying entry point is `ai_service/backend/gra
 | `GET`  | `/transcript/{filename}`        | Return a generated transcript                                    |
 | `POST` | `/generate-syllabus`            | Generate a structured course syllabus                            |
 | `POST` | `/generate-flashcards`          | Generate study flashcards from a lesson transcript               |
+| `POST` | `/chunk-text`                   | Preview structure-aware chunks for submitted document text       |
 | `GET`  | `/voices`                       | Return available narration voices                                |
 | `GET`  | `/video-stream/{filename}`      | Serve a local generated video when cloud delivery is unavailable |
 | `GET`  | `/transcript-stream/{filename}` | Serve a local transcript file                                    |
 
 Use the running service's FastAPI documentation for the current request and response schemas.
+
+The authenticated user API also exposes `POST /api/ai/chunk-text`, which proxies document text to the AI service and returns chunk metadata for testing. This preview endpoint does not save documents or create embeddings.
+### Generated Video and Transcript Streaming
+
+The FastAPI service provides two routes for accessing generated media files.
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/video-stream/{filename}` | Serves generated videos and locally available subtitle files. |
+| GET | `/transcript-stream/{filename}` | Serves generated transcript text files. |
+
+#### Video Streaming
+
+The `/video-stream` route serves files from the video output directory. Generated videos are uploaded to Cloudinary when cloud delivery is available. If the upload fails, the local video remains available through this route.
+
+#### Transcript Streaming
+
+The `/transcript-stream` route serves generated transcript files from the text output directory. Transcript files are retained by the generation pipeline and can be accessed through this route when available locally.
+
+#### Authentication
+
+Both routes are protected by the FastAPI OAuth2 middleware.
+
+- Requests require an `Authorization: Bearer <access-token>` header.
+- The required scope defaults to `ai:access`.
+- Missing or invalid tokens return HTTP 401.
+- Tokens without the required scope return HTTP 403.
+
+#### File Availability and Missing Files
+
+- The requested file must exist in the corresponding output directory.
+- If a file is unavailable, the route returns HTTP 404.
+- Local video files may be removed after successful Cloudinary upload.
+- Transcript files are retained by the current generation pipeline.
+
+#### Temporary File Lifecycle and Cleanup
+
+Generated media is stored locally during processing.
+
+- Transcript text files are retained.
+- Audio files are removed after successful video upload.
+- Local video files are removed after successful video upload.
+- Subtitle files are removed individually after successful upload.
+- If video upload fails, local media files are retained for fallback delivery.
 
 ### Filtering voices
 
@@ -235,7 +294,7 @@ For API exploration, start the service and open the FastAPI documentation at `ht
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | AI environment file is missing         | Copy `ai_service/backend/.env.example` to `ai_service/backend/.env`, add `GEMINI_API_KEY`, then run `npm run setup:ai` |
 | `GEMINI_API_KEY` is not configured     | Add a real Gemini key without sharing it, then rerun setup                                                             |
-| FFmpeg is unavailable                  | Install FFmpeg, ensure it is on `PATH`, restart the terminal, and run `npm run setup:ai`                               |
+| FFmpeg or ffprobe is unavailable       | Install FFmpeg (includes ffprobe), ensure both are on `PATH`, restart the terminal, and run `npm run setup:ai`         |
 | Redis or Memurai warning               | Start a Redis-compatible service on port `6379`; queued video generation requires it                                   |
 | D-ID configuration is missing          | The service uses the local FFmpeg fallback renderer                                                                    |
 | Cloudinary configuration is incomplete | Cloud delivery is disabled and the supported local delivery path is used                                               |

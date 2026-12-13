@@ -73,7 +73,9 @@ const toErrorPayload = (err, fallbackMessage = "Internal Server Error") => {
   };
 };
 
-const forwardError = (next, res, err) => {
+const forwardError = (next, res, err, cause) => {
+  // Forward the cause for one classified log at the error boundary, never in the API payload.
+  if (cause) Object.defineProperty(err, "cause", { value: cause, configurable: true });
   if (typeof next === "function") {
     return next(err);
   }

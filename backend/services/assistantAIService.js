@@ -1,10 +1,18 @@
+import { getAccessToken } from "../utils/oauthClient.js";
 import buildLogger from "../utils/logger.js";
 
 const logger = buildLogger("ASSISTANT_AI");
 
 const TIMEOUT_MS = 20000;
 
-export const askAssistantAI = async ({ context, message, history = [], requestId }) => {
+export const askAssistantAI = async ({
+  context,
+  message,
+  history = [],
+  requestId,
+  courseId,
+  userId,
+}) => {
   const url = process.env.AI_SERVICE_URL;
   const key = process.env.AI_SERVICE_KEY;
 
@@ -17,13 +25,21 @@ export const askAssistantAI = async ({ context, message, history = [], requestId
   }
 
   try {
+    const accessToken = process.env.OAUTH_TOKEN_URL ? await getAccessToken() : null;
     const response = await fetch(`${url.replace(/\/+$/, "")}/assistant/chat`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "x-service-key": key,
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
-      body: JSON.stringify({ message, history, context }),
+      body: JSON.stringify({
+        message,
+        history,
+        context,
+        ...(courseId !== undefined ? { courseId } : {}),
+        ...(userId !== undefined ? { userId } : {}),
+      }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
 
@@ -77,6 +93,7 @@ export const askAssistantAI = async ({ context, message, history = [], requestId
     return {
       ok: true,
       text: data.reply,
+      refused: data.refused === true,
       route: data.route,
     };
   } catch (error) {

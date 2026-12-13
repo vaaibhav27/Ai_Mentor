@@ -148,3 +148,42 @@ test("chat handles malformed AI service responses safely", async () => {
   assert.equal(body.reply, undefined);
   assert.ok(!JSON.stringify(body).includes(SECRET));
 });
+
+test("AI refusals keep the scope flag and only return a localization key", async () => {
+  stubAIService(200, { reply: "untranslated fallback", refused: true, route: "/settings" });
+  const { body } = await chat();
+  assert.deepEqual(body, {
+    refused: true,
+    replyKey: "assistant.responses.out_of_scope",
+    replyParams: {},
+    route: null,
+  });
+});
+
+test("configured client credentials authenticate the assistant without forwarding a learner token", async (t) => {
+  const env = {
+    OAUTH_TOKEN_URL: "https://issuer.test/token",
+    OAUTH_CLIENT_ID: "client",
+    OAUTH_CLIENT_SECRET: "test-only",
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const previous = process.env[key];
+    t.after(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
+    process.env[key] = value;
+  }
+  let seen = false;
+  globalThis.fetch = async (url, options) => {
+    if (url === env.OAUTH_TOKEN_URL)
+      return Response.json({ access_token: "test-service-token", expires_in: 30 });
+    assert.equal(options.headers.Authorization, "Bearer test-service-token");
+    assert.equal(options.headers["x-service-key"], "fake-test-service-key");
+    seen = true;
+    return Response.json({ reply: "OK" });
+  };
+  const { body } = await chat();
+  assert.equal(body.reply, "OK");
+  assert.equal(seen, true);
+});
