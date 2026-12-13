@@ -3,7 +3,7 @@ import User from "../models/User.js";
 import jwt from "jsonwebtoken";
 import { Op } from "sequelize";
 import { ensureProfileCompleteness, formatFullName } from "../utils/userUtils.js";
-import admin from "firebase-admin";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { authServices } from "../services/authExternalServices.js";
 import {
   AppError,
@@ -14,27 +14,31 @@ import {
   forwardError,
 } from "../utils/error.js";
 
+import buildLogger from "../utils/logger.js";
+
+const log = buildLogger("AUTH_CTRL");
+
 // Initialize Firebase Admin only outside tests and only when real keys are provided.
 if (process.env.NODE_ENV !== "test") {
   if (
-    !admin.apps.length &&
+    !getApps().length &&
     process.env.FIREBASE_PRIVATE_KEY &&
     process.env.FIREBASE_PRIVATE_KEY.length > 50
   ) {
     try {
-      admin.initializeApp({
-        credential: admin.credential.cert({
+      initializeApp({
+        credential: cert({
           projectId: process.env.FIREBASE_PROJECT_ID,
           clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
           privateKey: process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, "\n"),
         }),
       });
-      console.log("🔥 Firebase initialized successfully");
+      log.info("Firebase initialized successfully");
     } catch {
-      console.warn("⚠️ Firebase failed to initialize. Google Login will not work.");
+      log.warn("Firebase failed to initialize. Google Login will not work.");
     }
   } else {
-    console.warn("⚠️ No valid Firebase keys found in .env. Skipping Firebase init.");
+    log.warn("No valid Firebase keys found in .env. Skipping Firebase init.");
   }
 }
 
@@ -81,7 +85,6 @@ const register = async (req, res, next) => {
       token: generateToken(user.id),
     });
   } catch (error) {
-    console.error("Register Error:", error);
     return forwardError(
       next,
       res,
@@ -92,6 +95,7 @@ const register = async (req, res, next) => {
         [],
         error?.message || "Unknown registration error",
       ),
+      error,
     );
   }
 };
@@ -140,13 +144,12 @@ const login = async (req, res, next) => {
           });
         })
         .catch((error) => {
-          console.error("Failed to load notificationController or send login notification:", error);
+          log.error({ err: error }, "Failed to send login notification");
         });
     } else {
       return forwardError(next, res, new UnauthorizedError("Invalid email or password"));
     }
   } catch (error) {
-    console.error("Login Error:", error);
     return forwardError(
       next,
       res,
@@ -157,6 +160,7 @@ const login = async (req, res, next) => {
         [],
         error?.message || "Unknown login error",
       ),
+      error,
     );
   }
 };
@@ -166,7 +170,7 @@ const refreshAvatarInBackground = async (userId, googlePictureUrl) => {
   try {
     const user = await User.findByPk(userId);
     if (!user) {
-      console.warn(`Skipping background avatar refresh because user ${userId} was not found`);
+      log.warn("Skipping background avatar refresh: user not found");
       return;
     }
 
@@ -180,7 +184,7 @@ const refreshAvatarInBackground = async (userId, googlePictureUrl) => {
     await user.save();
     await ensureProfileCompleteness(user);
   } catch (err) {
-    console.error("Background avatar refresh failed:", err);
+    log.error({ err }, "Background avatar refresh failed");
   }
 };
 
@@ -194,7 +198,7 @@ const googleLogin = async (req, res, next) => {
     try {
       decodedToken = await authServices.verifyGoogleIdToken(idToken);
     } catch (verifyError) {
-      console.error("Google token verification failed:", verifyError.message);
+      log.warn({ err: verifyError }, "Google token verification failed");
       return forwardError(next, res, new UnauthorizedError("Invalid Google token"));
     }
 
@@ -275,7 +279,7 @@ const googleLogin = async (req, res, next) => {
           user.avatar_url = result.secure_url;
           await user.save();
         } catch (err) {
-          console.error("Sync avatar re-hosting failed:", err);
+          log.error({ err }, "Sync avatar re-hosting failed");
         }
       } else if (isCurrentlyGoogleHosted || isMissing) {
         refreshAvatarInBackground(user.id, avatar_url);
@@ -301,7 +305,6 @@ const googleLogin = async (req, res, next) => {
       token,
     });
   } catch (error) {
-    console.error("Google login error:", error);
     return forwardError(
       next,
       res,
@@ -312,6 +315,7 @@ const googleLogin = async (req, res, next) => {
         [],
         error?.message || "Google login failed",
       ),
+      error,
     );
   }
 };
@@ -371,7 +375,6 @@ const forgotPassword = async (req, res, next) => {
 
       res.status(200).json(genericResponse);
     } catch {
-      console.error("Email could not be sent");
       user.resetPasswordToken = null;
       user.resetPasswordExpires = null;
       await user.save();
@@ -388,7 +391,6 @@ const forgotPassword = async (req, res, next) => {
       );
     }
   } catch (error) {
-    console.error("Forgot Password Error:", error);
     return forwardError(
       next,
       res,
@@ -399,6 +401,7 @@ const forgotPassword = async (req, res, next) => {
         [],
         error?.message || "Forgot password failed",
       ),
+      error,
     );
   }
 };
@@ -437,12 +440,11 @@ const resetPassword = async (req, res, next) => {
         });
       })
       .catch((error) => {
-        console.error("Password reset notification error:", error);
+        log.error({ err: error }, "Password reset notification error");
       });
 
     res.status(200).json({ message: "Password updated successfully" });
   } catch (error) {
-    console.error("Reset Password Error:", error);
     return forwardError(
       next,
       res,
@@ -453,6 +455,7 @@ const resetPassword = async (req, res, next) => {
         [],
         error?.message || "Reset password failed",
       ),
+      error,
     );
   }
 };
