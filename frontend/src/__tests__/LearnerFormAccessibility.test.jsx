@@ -1,4 +1,5 @@
 import "@testing-library/jest-dom/vitest";
+import "../test/mockDialog";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -65,7 +66,7 @@ it("supports keyboard selection in the report dialog and labels its description"
   expect(trigger).toHaveFocus();
   expect(trigger).toHaveAttribute("aria-expanded", "true");
   await user.tab();
-  expect(screen.getByRole("button", { name: "Bug / Error" })).toHaveFocus();
+  expect(screen.getByRole("option", { name: "Bug / Error" })).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(setReportType).toHaveBeenCalledWith("Bug / Error");
   expect(trigger).toHaveFocus();
@@ -121,4 +122,22 @@ it("exposes security settings and announces password mismatches", async () => {
   expect(confirmation).toHaveAccessibleDescription("New passwords do not match!");
   await user.type(screen.getByLabelText("settings.security.new_password"), "x");
   expect(confirmation).not.toHaveAttribute("aria-describedby");
+});
+
+it("dismisses account deletion on Escape and clears the confirmation before reopening", async () => {
+  const user = userEvent.setup();
+  render(<Settings />);
+  const sidebar = within(await screen.findByRole("complementary"));
+  const trigger = sidebar.getByRole("button", { name: "settings.nav.delete_account" });
+  await user.click(trigger);
+  const dialog = within(screen.getByRole("dialog", { name: "Delete Account?" }));
+  await user.type(dialog.getByRole("textbox"), "DELETE");
+  expect(dialog.getByRole("button", { name: "Delete Account" })).toBeEnabled();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(trigger).toHaveFocus();
+  await user.click(trigger);
+  const reopened = within(screen.getByRole("dialog"));
+  expect(reopened.getByRole("textbox")).toHaveValue("");
+  expect(reopened.getByRole("button", { name: "Delete Account" })).toBeDisabled();
 });
