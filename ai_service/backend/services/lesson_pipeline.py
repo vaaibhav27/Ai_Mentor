@@ -212,7 +212,9 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
 
         text_path = eff_os.path.join(text_dir, f"{base_filename}.txt")
         audio_path = eff_os.path.join(audio_dir, f"{base_filename}.mp3")
-        final_video = eff_os.path.join(video_dir, f"{base_filename}.mp4")
+        # Stage unmarked renders outside the publicly mounted video directory.
+        final_video = eff_os.path.join(audio_dir, f"{base_filename}.mp4")
+        delivery_path = eff_os.path.join(video_dir, f"{base_filename}.mp4")
 
         # 3️⃣ Save Text to File
         with open(text_path, "w", encoding="utf-8") as f:
@@ -267,7 +269,7 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
             log_event("OK", "D-ID avatar render completed")
 
             avatar_download = eff_os.path.join(
-                video_dir, f"{base_filename}.avatar-source.mp4"
+                audio_dir, f"{base_filename}.avatar-source.mp4"
             )
 
             # Stream avatar video in chunks with size limiting instead of loading it entirely into RAM
@@ -384,6 +386,28 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
 
             log_event("OK", "FFmpeg video render completed")
 
+        # 6.4 Apply mandatory AI-generated content disclosure.
+        try:
+            disclosure_fn = _resolve_callable(
+                "apply_ai_disclosure_watermark",
+                media_processor.apply_ai_disclosure_watermark,
+            )
+            await disclosure_fn(final_video)
+            eff_os.replace(final_video, delivery_path)
+            final_video = delivery_path
+            log_event("OK", "AI-generated disclosure watermark applied")
+        except Exception as disclosure_error:
+            log_event(
+                "ERROR",
+                "AI disclosure watermark failed; refusing video delivery",
+                error=short_error(disclosure_error),
+            )
+            mark_job_failed(
+                base_filename,
+                failure_code="ai_disclosure_failed",
+            )
+            return
+
         # 6.5 Generate subtitles (.vtt + .srt)
         vtt_path, srt_path = None, None
         try:
@@ -481,6 +505,8 @@ async def process_lesson(data: LessonRequest, base_filename: str) -> None:
                     "word_count": len(script.split()),
                     "renderer": renderer_used,
                     "media": media_metadata,
+                    "ai_disclosure": True,
+                    "ai_disclosure_label": "AI-GENERATED CONTENT",
                 },
             )
 
