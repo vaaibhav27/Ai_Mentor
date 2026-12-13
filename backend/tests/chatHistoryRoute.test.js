@@ -144,14 +144,9 @@ test("chat rate limits are isolated between authenticated users", async () => {
   assert.equal(blocked.status, 429);
 
   // User 3 should still be allowed through the assistant endpoint.
-  const otherUser = await post(
-    "/api/assistant/chat",
-    { message: QUESTION },
-    3,
-  );
+  const otherUser = await post("/api/assistant/chat", { message: QUESTION }, 3);
   assert.equal(otherUser.status, 200);
 });
-
 
 test("requests without a valid login never reach Gemini", async () => {
   for (const path of CHAT_PATHS) {
