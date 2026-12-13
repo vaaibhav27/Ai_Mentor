@@ -35,7 +35,7 @@ export default function LessonNotesBookmarks({
   savedItems = [],
   onSaved,
   onOpenLesson,
-}) {
+}) {x
   const [notes, setNotes] = useState(initialNotes || "");
   const [savedNotes, setSavedNotes] = useState(initialNotes || "");
   const [isBookmarked, setIsBookmarked] = useState(Boolean(initialBookmarked));
